@@ -1,0 +1,5 @@
+ultralytics==8.4.219
+opencv-python==4.13.0.92
+openai==3.60.0
+pillow==13.0.0
+pyobjc-framework-AVFoundation==13.1; sys_platform == "darwin"
