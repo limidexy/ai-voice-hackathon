@@ -45,7 +45,7 @@ class Guard:
 
     def update(self, dets: list[dict]) -> None:
         now = time.monotonic()
-        in_box = {self.booth.display(d["name"]) for d in dets if d["in_center"] and d["name"] != "人"}
+        in_box = {self.booth.display(d["name"]) for d in dets if d["in_center"] and d["name"] not in ("人", "手")}
         for name in list(self.since):
             if name not in in_box:
                 self.since.pop(name)

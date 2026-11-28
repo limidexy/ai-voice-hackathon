@@ -3,124 +3,123 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>声眼 Voice Eyes</title>
+<title>声眼 · 找东西</title>
 <style>
-:root{--bg:#0e1116;--card:#171b22;--line:#262c36;--text:#eef1f5;--dim:#8b94a3;--accent:#6aebb3;--warn:#ff6b6b;--info:#7aa7ff}
+:root{--bg:#0d1015;--card:#161a21;--line:#252b35;--text:#f2f4f7;--dim:#9aa3b2;--gold:#ffc400;--mint:#6aebb3;--blue:#7aa7ff;--red:#ff6b6b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC",sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--line)}
-h1{font-size:20px;margin:0}h1 span{color:var(--accent)}.tag{color:var(--dim);font-size:14px}
-.chips{margin-left:auto;display:flex;gap:8px}.chip{font-size:12px;padding:4px 10px;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--dim)}
-.chip.ok{color:var(--accent);border-color:#2e5f4b}.chip.bad{color:var(--warn);border-color:#6a2f2f}
-main{display:grid;grid-template-columns:1.5fr 1fr;gap:20px;padding:20px 24px}
-@media(max-width:900px){main{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
-#video{width:100%;border-radius:12px;background:#000;aspect-ratio:16/9;object-fit:contain}
-#scene{margin-top:12px;font-size:18px;line-height:1.5}
-.controls{display:flex;flex-direction:column;align-items:center;gap:14px}
-#mic{width:150px;height:150px;border-radius:50%;border:none;background:var(--accent);color:#06140e;font-size:20px;font-weight:700;cursor:pointer;transition:.15s;user-select:none;-webkit-user-select:none}
-#mic.rec{background:var(--warn);color:#fff;transform:scale(1.08);box-shadow:0 0 0 14px rgba(255,107,107,.18)}
-#mic.busy{background:#3a4250;color:var(--dim)}
-.hint{color:var(--dim);font-size:13px}
-form{display:flex;gap:8px;width:100%}input[type=text]{flex:1;background:#0e1116;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font-size:15px}
-button.small{background:#262c36;color:var(--text);border:none;border-radius:10px;padding:10px 14px;cursor:pointer}
-.toggle{display:flex;align-items:center;gap:10px;font-size:15px}
-#feed{margin-top:16px;display:flex;flex-direction:column;gap:10px;max-height:46vh;overflow:auto}
-.ev{border-left:4px solid var(--info);padding:8px 12px;background:#12161c;border-radius:8px}
-.ev.warn{border-color:var(--warn)}.ev.answer{border-color:var(--accent)}
-.ev .t{font-size:12px;color:var(--dim)}.ev .q{color:var(--dim);font-size:14px}.ev .a{font-size:17px;margin-top:2px}
-#start{position:fixed;inset:0;background:rgba(8,10,14,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9}
-#start button{font-size:20px;padding:16px 40px;border-radius:99px;border:none;background:var(--accent);font-weight:700;cursor:pointer}
+header{display:flex;align-items:center;gap:14px;padding:14px 24px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:22px}h1 b{color:var(--mint)}.sub{color:var(--dim);font-size:14px}
+header a{margin-left:auto;color:var(--dim);font-size:14px}
+main{display:grid;grid-template-columns:1.5fr 1fr;gap:18px;padding:18px 24px}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+#video{width:100%;border-radius:12px;background:#000;display:block}
+#status{font-size:30px;line-height:1.35;font-weight:700;min-height:84px}
+#status.found{color:var(--mint)}#status.not_seen{color:var(--gold)}#status.ambiguous{color:var(--blue)}
+#target{color:var(--dim);margin-top:6px;font-size:15px}
+.row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+button{font:inherit;border:none;border-radius:14px;padding:16px 20px;font-size:18px;font-weight:700;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:4px solid var(--gold);outline-offset:3px}
+#talk{background:var(--mint);color:#06140e;flex:1;min-width:200px}
+#talk.rec{background:var(--red);color:#fff}
+#stop{background:#3a2020;color:#ffb3b3;flex:1;min-width:140px}
+#stop:disabled{opacity:.4;cursor:default}
+form{display:flex;gap:10px;margin-top:12px}input[type=text]{flex:1;background:#0d1015;border:1px solid var(--line);color:var(--text);border-radius:12px;padding:14px;font-size:18px}
+#go{background:#252b35;color:var(--text)}
+.opt{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:16px}.opt input{width:20px;height:20px}
+.keys{color:var(--dim);font-size:13px;margin-top:10px;line-height:1.6}
+#log{margin-top:16px;display:flex;flex-direction:column;gap:8px;max-height:30vh;overflow:auto}
+.ev{background:#11151b;border-left:4px solid var(--blue);border-radius:8px;padding:8px 12px;font-size:16px}
+.ev.hand{border-color:var(--gold)}.ev.appeared,.ev.moved,.ev.start{border-color:var(--mint)}.ev.left_view{border-color:var(--red)}
+.ev small{display:block;color:var(--dim);font-size:12px}
+#start{position:fixed;inset:0;background:rgba(8,10,14,.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9;text-align:center}
+#start button{background:var(--mint);color:#06140e;font-size:22px;padding:18px 48px;border-radius:99px}
 </style>
 </head>
 <body>
-<div id="start"><h1>声眼 <span>Voice Eyes</span></h1><p class="tag">会主动开口的视觉语音助手</p><button id="go">开始</button></div>
-<header><h1>声眼 <span>Voice Eyes</span></h1><span class="tag">不用问，它会先看见</span>
-<div class="chips"><span id="c-cam" class="chip">摄像头</span><span id="c-ai" class="chip">大模型</span><span id="c-voice" class="chip">ElevenLabs</span></div></header>
+<div id="start"><h1>声眼 <b>找东西</b></h1><p class="sub">说出你要找的东西，跟着声音把它拿到手</p><button id="begin" autofocus>开始（回车）</button></div>
+<header><h1>声眼 <b>找东西</b></h1><span class="sub">帮低视力用户在陌生桌面找东西，一直引导到手拿到为止</span><a href="/">展位口译 →</a></header>
 <main>
-<section class="card"><img id="video" src="/api/video" alt="摄像头画面"><div id="scene">正在启动……</div></section>
+<section class="card"><img id="video" src="/api/video" alt="摄像头画面"></section>
 <section class="card">
-<div class="controls">
-<button id="mic">按住说话</button>
-<div class="hint">按住按钮或空格键说话，松开即提问</div>
-<form id="ask"><input type="text" id="q" placeholder="也可以打字提问，比如：杯子在哪？"><button class="small">问</button></form>
-<label class="toggle"><input type="checkbox" id="watch" checked> 主动提醒模式</label>
-</div>
-<div id="feed"></div>
+  <div id="status" role="status" aria-live="assertive">说"帮我找水瓶"开始</div>
+  <div id="target"></div>
+  <div class="row">
+    <button id="talk" aria-label="按住说出要找的东西">按住说话（空格）</button>
+    <button id="stop" disabled aria-label="停止找东西">停止（Esc）</button>
+  </div>
+  <form id="ask"><input type="text" id="q" placeholder="或输入：帮我找水瓶" aria-label="要找的东西"><button id="go">开始找</button></form>
+  <label class="opt"><input type="checkbox" id="hand" checked> 引导手去拿（手往右一点……碰到了）</label>
+  <div class="keys">键盘：按住空格说话 · 回车开始 · Esc 停止 · Tab 切换按钮</div>
+  <div id="log"></div>
 </section>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let player = new Audio(), playingKind = null, recorder = null, chunks = [], busy = false;
-
-function play(url, kind) {
-  if (!url) return;
-  if (kind === "alert" && playingKind === "answer" && !player.paused) return; // don't cut answers
-  player.pause(); player = new Audio(url); playingKind = kind; player.play().catch(() => {});
+let player = new Audio(), recorder = null, chunks = [], busy = false;
+function play(url) { player.pause(); if (!url) return; player = new Audio(url); player.play().catch(() => {}); }  // a new hint stops the old one
+function esc(s) { return (s || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
+const KIND = { start: "开始", appeared: "进入画面", moved: "位置变了", left_view: "离开画面", ambiguous: "有多个", hand: "引导手", update: "更新" };
+function show(e) {
+  $("status").className = e.status || ""; $("status").textContent = e.reply;
+  const d = document.createElement("div"); d.className = "ev " + (e.kind || "");
+  d.innerHTML = `<small>${new Date().toLocaleTimeString()} · ${KIND[e.kind] || e.kind}</small>${esc(e.reply)}`;
+  $("log").prepend(d);
 }
-function addEvent(e) {
-  const div = document.createElement("div");
-  div.className = "ev " + (e.type === "answer" ? "answer" : (e.level || "info"));
-  div.innerHTML = e.type === "answer"
-    ? `<div class="t">${e.time || ""} · 问答 ${e.mode === "rule" ? "(规则)" : ""} ${e.seconds ? e.seconds + "s" : ""}</div><div class="q">问：${e.question}</div><div class="a">${e.answer}</div>`
-    : `<div class="t">${e.time || ""} · 主动提醒</div><div class="a">${e.text}</div>`;
-  $("feed").prepend(div);
+function setActive(on, target) {
+  $("stop").disabled = !on;
+  $("target").textContent = on ? `正在找：${target || "？"} · 移动镜头或物品，我会跟着提示` : "";
+}
+async function start(body) {
+  busy = true; $("status").className = ""; $("status").textContent = "听到了，正在找……";
+  try {
+    const r = await fetch("/api/find/start", { method: "POST", body });
+    const raw = await r.text(); let e; try { e = JSON.parse(raw); } catch { throw new Error("服务器出错（" + r.status + "）"); }
+    if (!r.ok) throw new Error(e.detail || "请求失败");
+    show({ ...e, kind: "start" }); play(e.audio_url); setActive(true, e.target);
+  } catch (err) { $("status").textContent = "出错：" + err.message; }
+  busy = false;
+}
+async function stopFind() {
+  await fetch("/api/find/stop", { method: "POST" }); player.pause();
+  setActive(false); $("status").className = ""; $("status").textContent = "已停止。说出新的东西继续找。";
 }
 const es = new EventSource("/api/events");
 es.onmessage = (m) => {
   const e = JSON.parse(m.data);
-  if (e.type === "alert") { addEvent(e); play(e.audio_url, "alert"); }
+  if (e.type !== "find" || e.kind === "start") return;
+  show(e); if (!recorder) play(e.audio_url);
 };
-async function health() {
-  try {
-    const h = await (await fetch("/api/health")).json();
-    const set = (id, ok) => $(id).className = "chip " + (ok ? "ok" : "bad");
-    set("c-cam", h.camera); set("c-ai", h.openai); set("c-voice", h.elevenlabs);
-    const s = await (await fetch("/api/scene")).json(); $("scene").textContent = s.sentence;
-  } catch { $("c-cam").className = "chip bad"; }
-}
-setInterval(health, 1500); health();
-
-async function send(body) {
-  busy = true; $("mic").className = "busy"; $("mic").textContent = "思考中…";
-  try {
-    const r = await fetch("/api/ask", { method: "POST", body });
-    const raw = await r.text(); let e;
-    try { e = JSON.parse(raw); } catch { throw new Error("服务器出错（" + r.status + "）"); }
-    if (!r.ok) throw new Error(e.detail || "请求失败");
-    e.type = "answer"; addEvent(e); play(e.audio_url, "answer");
-  } catch (err) { addEvent({ type: "alert", level: "warn", text: "出错：" + err.message }); }
-  busy = false; $("mic").className = ""; $("mic").textContent = "按住说话";
-}
 async function startRec() {
   if (busy || recorder) return;
   player.pause();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (err) { addEvent({ type: "alert", level: "warn", text: "麦克风没有权限：请点地址栏左侧图标，允许麦克风后刷新。" }); return; }
+  catch { $("status").textContent = "没有麦克风权限：请在地址栏左侧允许麦克风。"; return; }
   chunks = []; recorder = new MediaRecorder(stream);
   recorder.ondataavailable = (ev) => chunks.push(ev.data);
   recorder.onstop = () => {
     stream.getTracks().forEach((t) => t.stop());
     const blob = new Blob(chunks, { type: recorder.mimeType }); recorder = null;
-    if (blob.size < 2000) { $("mic").className = ""; $("mic").textContent = "按住说话"; return; }
-    const ext = blob.type.includes("mp4") ? "mp4" : "webm";
-    const fd = new FormData(); fd.append("audio", blob, "speech." + ext); send(fd);
+    $("talk").className = ""; $("talk").textContent = "按住说话（空格）";
+    if (blob.size < 2000) return;
+    const fd = new FormData(); fd.append("audio", blob, "speech." + (blob.type.includes("mp4") ? "mp4" : "webm")); start(fd);
   };
-  recorder.start(); $("mic").className = "rec"; $("mic").textContent = "正在听…";
+  recorder.start(); $("talk").className = "rec"; $("talk").textContent = "正在听……松开结束";
 }
 function stopRec() { if (recorder && recorder.state === "recording") recorder.stop(); }
-$("mic").addEventListener("pointerdown", startRec);
-["pointerup", "pointerleave"].forEach((ev) => $("mic").addEventListener(ev, stopRec));
-document.addEventListener("keydown", (e) => { if (e.code === "Space" && e.target.tagName !== "INPUT" && !e.repeat) { e.preventDefault(); startRec(); } });
+$("talk").addEventListener("pointerdown", startRec);
+["pointerup", "pointerleave"].forEach((ev) => $("talk").addEventListener(ev, stopRec));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); stopFind(); return; }
+  if (e.code === "Space" && e.target.tagName !== "INPUT" && !e.repeat) { e.preventDefault(); startRec(); }
+});
 document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); stopRec(); } });
-$("ask").addEventListener("submit", (e) => {
-  e.preventDefault(); const q = $("q").value.trim(); if (!q) return;
-  const fd = new FormData(); fd.append("question", q); $("q").value = ""; send(fd);
-});
-$("watch").addEventListener("change", (e) => {
-  const fd = new FormData(); fd.append("enabled", e.target.checked); fetch("/api/watch", { method: "POST", body: fd });
-});
-$("go").addEventListener("click", () => { new Audio().play().catch(() => {}); $("start").remove(); });
+$("stop").addEventListener("click", stopFind);
+$("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (!q) return; const fd = new FormData(); fd.append("question", q); start(fd); });
+$("hand").addEventListener("change", (e) => { const fd = new FormData(); fd.append("enabled", e.target.checked); fetch("/api/find/hand", { method: "POST", body: fd }); });
+$("begin").addEventListener("click", () => { new Audio().play().catch(() => {}); $("start").remove(); $("talk").focus(); });
+fetch("/api/find/state").then((r) => r.json()).then((s) => { if (s.active) setActive(true, s.target); });
 </script>
 </body>
 </html>

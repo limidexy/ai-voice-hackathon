@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw
 import ai_services
 from booth import Booth, EN_NAMES, TONES
 from guard import Guard
+from findmode import FindSession
 from camera_preview import _chinese_font
 from scene_description import POSITIONS, Detection, detect_objects, open_camera, read_frame, scene_sentence
 
@@ -32,7 +33,7 @@ ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env")
 
 DETECT_INTERVAL = float(os.getenv("DETECT_INTERVAL", "0.4"))
-MIRROR = os.getenv("CAMERA_MIRROR", "0") == "1"
+MIRROR = os.getenv("CAMERA_MIRROR", "1") == "1"  # selfie view: "right" on screen = the user's right
 ALERT_CLASSES = {
     "人", "狗", "猫", "自行车", "汽车", "摩托车", "椅子", "手机", "杯子", "瓶子",
     "背包", "笔记本电脑", "刀", "剪刀", "行李箱", "餐桌", "沙发",
@@ -174,6 +175,9 @@ class Vision:
             if d.name == "人":
                 continue
             x1, y1, x2, y2 = d.bounds
+            if d.name == "手":
+                draw.rectangle((x1, y1, x2, y2), outline=(122, 167, 255), width=2)
+                continue
             shown = booth.display(d.name)
             lit = hl is not None and shown == hl[0]
             color = (255, 196, 0) if lit else (106, 235, 179)
@@ -218,7 +222,7 @@ class Vision:
 
     def center_items(self) -> list[str]:
         with self.lock:
-            dets = [d for d in self.det_dicts if d["in_center"] and d["name"] != "人"]
+            dets = [d for d in self.det_dicts if d["in_center"] and d["name"] not in ("人", "手")]
         names: list[str] = []
         for d in sorted(dets, key=lambda d: -d["area"]):
             if d["name"] not in names:
@@ -366,11 +370,13 @@ marks: dict[str, tuple[list[str], float, bytes | None]] = {}
 watcher = Watcher(events)
 vision = Vision()
 guard = Guard(booth, vision, events)
+finder = FindSession(vision, events)
 
 
 def _on_detections(dets: list[dict]) -> None:
     watcher.update(dets)
     guard.update(dets)
+    finder.update(dets)
 
 
 vision.on_detections = _on_detections
@@ -413,6 +419,39 @@ def mark() -> dict:
     guard.hush(10, items)
     marks["last"] = (items, time.monotonic(), vision.center_crop())
     return {"center_items": [booth.display(i) for i in items]}
+
+
+@app.post("/api/find/start")
+def find_start(audio: UploadFile | None = File(None), question: str | None = Form(None)) -> dict:
+    if audio is not None:
+        try:
+            question = ai_services.transcribe(audio.file.read(), audio.filename or "speech.webm", language=None)
+        except RuntimeError as error:
+            raise HTTPException(400, str(error))
+    question = (question or "").strip()
+    if not question:
+        raise HTTPException(400, "没有听清，请再说一次。")
+    guard.hush(3600)  # no booth reminders while helping someone find things
+    finder.warm_up()
+    return {"question": question, **finder.start(question)}
+
+
+@app.post("/api/find/stop")
+def find_stop() -> dict:
+    finder.stop()
+    guard.mute_until = 0
+    return {"active": False}
+
+
+@app.get("/api/find/state")
+def find_state() -> dict:
+    return {"active": finder.active, "question": finder.question, "hand_guide": finder.hand_guide, **finder.state}
+
+
+@app.post("/api/find/hand")
+def find_hand(enabled: bool = Form(...)) -> dict:
+    finder.hand_guide = enabled
+    return {"hand_guide": enabled}
 
 
 @app.post("/api/guard")

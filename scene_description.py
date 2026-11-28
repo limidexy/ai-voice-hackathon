@@ -71,7 +71,7 @@ WORLD_VOCAB = {
     "eyeglasses": "眼镜", "glasses": "眼镜", "soda can": "易拉罐", "water bottle": "水瓶",
     "cup": "杯子", "mobile phone": "手机", "laptop": "笔记本电脑", "book": "书", "notebook": "笔记本",
     "pen": "笔", "headphones": "耳机", "charger": "充电器", "sticker": "贴纸", "badge": "徽章",
-    "tote bag": "帆布袋", "snack bag": "零食", "scissors": "剪刀", "person": "人",
+    "tote bag": "帆布袋", "hand": "手", "snack bag": "零食", "scissors": "剪刀", "person": "人",
 }
 WORLD_MEASURES = {"pen": "支", "headphones": "副", "sunglasses": "副", "book": "本", "notebook": "本",
                   "mobile phone": "部", "laptop": "台", "sticker": "张"}
