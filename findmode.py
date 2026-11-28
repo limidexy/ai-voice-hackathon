@@ -42,6 +42,9 @@ def parse_target(question: str) -> str | None:
     return SYNONYMS.get(hit, hit) if hit else None
 
 
+DETAIL = {"mode": "normal"}
+
+
 def temp_find_object(question: str, detections: list[dict]) -> dict:
     """Stand-in with the same output shape as the teammate's ai_services.find_object."""
     lang = "en"  # the product speaks English by default
@@ -66,10 +69,15 @@ def temp_find_object(question: str, detections: list[dict]) -> dict:
     others = [o for o in detections if o is not d and o["name"] not in IGNORE]
     near = min(others, key=lambda o: (_center(o["box"])[0] - cx) ** 2 + (_center(o["box"])[1] - cy) ** 2, default=None)
     dist = {"大": "很近", "中": "不远", "小": "有点远"}.get(d["size"], "")
+    clock = round(9 + cx * 6) % 12 or 12  # left edge = 9 o'clock, centre = 12, right edge = 3
+    reach = {"大": "within reach", "中": "about an arm's length away", "小": "a few steps away"}.get(d["size"], "")
     if lang == "zh":
         reply = f"{target}在镜头{DIR_ZH[direction]}" + (f"，靠着{near['name']}" if near else "") + (f"，{dist}" if dist else "") + "。"
     else:
-        reply = f"The {en} is {DIR_EN[direction]}" + (f", next to the {EN_NAMES.get(near['name'], near['name'])}" if near else "") + "."
+        if DETAIL["mode"] == "precise":
+            reply = f"The {en} is at {clock} o'clock, {reach}" + (f", just beside the {EN_NAMES.get(near['name'], near['name'])}" if near else "") + "."
+        else:
+            reply = f"The {en} is {DIR_EN[direction]}" + (f", next to the {EN_NAMES.get(near['name'], near['name'])}" if near else "") + "."
     return {"target": target, "status": "found", "direction": direction, "reply": reply, "reply_lang": lang}
 
 
@@ -98,6 +106,7 @@ VISION_PROMPT = """你在帮一位低视力用户找东西。附图是他的摄�
 - 有好几个像的：如果用户说了特征（颜色、形状、有没有盖子），挑出符合的那个；分不清就简短描述区别再问是哪一个。
 - 没看到：建议用户把镜头往哪边慢慢转。
 - 用户看不见，所以不要说“看画面”“你看”。
+- {detail}
 - reply 一律用自然的英文口语（reply_lang 填 en），物品名也用英文，比如 "Your cup is on your right, next to the laptop, quite close."。"""
 
 
@@ -119,7 +128,9 @@ def vision_find(question: str, detections: list[dict], jpeg: bytes | None) -> di
         response = client.responses.create(
             model=model, max_output_tokens=600, store=False, text={"format": {"type": "json_object"}},
             input=[{"role": "user", "content": [
-                {"type": "input_text", "text": VISION_PROMPT.format(q=question, dets="、".join(dets) or "无")},
+                {"type": "input_text", "text": VISION_PROMPT.format(q=question, dets="、".join(dets) or "无", detail=(
+                    "精确模式：用钟点方向（如 at 2 o'clock，正前方是 12 点）、大概距离（within reach / about an arm's length / about 30 cm）、紧挨着的参照物，可以说两句。"
+                    if DETAIL["mode"] == "precise" else "简短模式：一句话说清方向和挨着什么。"))},
                 {"type": "input_image", "detail": "high", "image_url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()},
             ]}], **extra,
         )

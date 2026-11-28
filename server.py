@@ -438,6 +438,30 @@ def find_start(audio: UploadFile | None = File(None), question: str | None = For
     return {"question": question, **finder.start(question)}
 
 
+def _setting_intent(text: str) -> dict | None:
+    t = text.lower()
+    if re.search(r"louder|speak up|turn (it )?up|volume up|大声|大点声", t):
+        return {"volume": 1, "reply": "Sure, I'll speak louder."}
+    if re.search(r"quieter|softer|lower your voice|turn (it )?down|volume down|too loud|小声|小点声", t):
+        return {"volume": -1, "reply": "Okay, I'll speak more quietly."}
+    if re.search(r"slower|slow down|too fast|慢一点|说慢", t):
+        return {"rate": -1, "reply": "Okay, I'll slow down."}
+    if re.search(r"faster|speed up|too slow|快一点|说快", t):
+        return {"rate": 1, "reply": "Sure, I'll speak faster."}
+    if re.search(r"more (precise|detail|accurate|exact)|be (precise|exact|specific)|precisely|准确|精确|详细", t):
+        return {"detail": "precise", "reply": "Got it. I'll use clock directions and distances."}
+    if re.search(r"less detail|keep it (short|simple)|simpler|shorter|简单|简短", t):
+        return {"detail": "normal", "reply": "Okay, I'll keep it short."}
+    return None
+
+
+@app.post("/api/find/detail")
+def find_detail(mode: str = Form(...)) -> dict:
+    from findmode import DETAIL
+    DETAIL["mode"] = "precise" if mode == "precise" else "normal"
+    return DETAIL
+
+
 @app.post("/api/find/talk")
 def find_talk(audio: UploadFile | None = File(None), text: str | None = Form(None)) -> dict:
     """Free conversation while searching: new target, follow-up, or stop."""
@@ -453,6 +477,15 @@ def find_talk(audio: UploadFile | None = File(None), text: str | None = Form(Non
     if text.strip(" .,!?。，！？…").lower() in junk:
         raise HTTPException(400, "没有听清")
     zh = bool(re.search(r"[\u4e00-\u9fff]", text))
+    setting = _setting_intent(text)
+    if setting:
+        from findmode import DETAIL
+        if "detail" in setting:
+            DETAIL["mode"] = setting["detail"]
+        reply = setting.pop("reply")
+        path, _ = ai_services.speak_to_file(reply)
+        return {"text": text, "kind": "setting", "setting": setting, "reply": reply,
+                "audio_url": events.add_audio(path), "active": finder.active, "target": (finder.state or {}).get("target")}
     target = parse_target(text)
     current = (finder.state or {}).get("target")
     if target and target != current:  # "算了，帮我找手机" = switch target, not stop

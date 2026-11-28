@@ -43,6 +43,8 @@ h3{margin:0;font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.14em
 .ev{background:rgba(255,255,255,.04);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:12px;padding:9px 12px;font-size:16px;animation:pop .3s}
 .ev.hand{border-left-color:var(--gold)}.ev.appeared,.ev.moved,.ev.start,.ev.answer{border-left-color:var(--mint)}.ev.left_view{border-left-color:var(--red)}
 .ev.done{border-left-color:var(--mint);background:rgba(79,240,176,.12);font-weight:700}
+.ev.setting{border-left-color:#b48cff}
+input[type=range]{accent-color:var(--mint);width:100%}
 .ev.you{border-left-color:#555;color:#c9cfda;font-style:italic}
 .ev small{display:block;color:var(--dim);font-size:11px;letter-spacing:.04em;margin-bottom:2px;font-style:normal}
 #start{position:fixed;inset:0;background:radial-gradient(800px 500px at 50% 40%,rgba(79,240,176,.14),transparent 70%),rgba(4,6,9,.97);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9;text-align:center}
@@ -69,6 +71,11 @@ h3{margin:0;font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.14em
   <label class="opt"><input type="checkbox" id="hfree" checked> Always listening — just talk; speak over it to interrupt</label>
   <div id="meter"><div id="lvl" style="height:100%;width:0;background:var(--mint);transition:width .08s"></div></div>
   <label class="opt"><input type="checkbox" id="hand" checked> Guide my hand to it (“move your hand right… got it”)</label>
+  <div class="prefs" style="display:grid;grid-template-columns:auto 1fr auto 1fr;gap:8px 10px;align-items:center;font-size:13px;color:#c9cfda">
+    <label for="vol">Volume</label><input type="range" id="vol" min="0.1" max="1" step="0.1" value="0.6" aria-label="Volume">
+    <label for="rate">Speed</label><input type="range" id="rate" min="0.75" max="1.5" step="0.25" value="1" aria-label="Speech speed">
+  </div>
+  <label class="opt"><input type="checkbox" id="precise"> Precise mode (clock directions, distances) — or just say “be more precise”</label>
   <form id="ask"><input type="text" id="q" placeholder="Or type: find my water bottle" aria-label="What to find"><button id="go">Find</button></form>
   <div class="keys">Keyboard: hold Space to talk · Enter to type · Esc to stop · Tab to move</div>
   <h3>CONVERSATION</h3>
@@ -78,9 +85,16 @@ h3{margin:0;font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.14em
 <script>
 const $ = (id) => document.getElementById(id);
 let player = new Audio(), recorder = null, chunks = [], busy = false;
-function play(url) { player.pause(); if (!url) return; player = new Audio(url); player.play().catch(() => {}); }  // a new hint stops the old one
+let VOL = 0.6, RATE = 1;
+function play(url) { player.pause(); if (!url) return; player = new Audio(url); player.volume = VOL; player.playbackRate = RATE; player.play().catch(() => {}); }
+function applySetting(st) {
+  if (!st) return;
+  if (st.volume) { VOL = Math.max(0.1, Math.min(1, VOL + 0.25 * st.volume)); $("vol").value = VOL; }
+  if (st.rate) { RATE = Math.max(0.75, Math.min(1.5, RATE + 0.25 * st.rate)); $("rate").value = RATE; }
+  if (st.detail) $("precise").checked = st.detail === "precise";
+}  // a new hint stops the old one
 function esc(s) { return (s || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
-const KIND = { start: "Started", appeared: "In view", moved: "Moved", left_view: "Out of view", ambiguous: "Which one?", hand: "Hand guidance", update: "Update", answer: "Answer", done: "Got it", stopped: "Stopped", you: "You said" };
+const KIND = { setting: "Setting", start: "Started", appeared: "In view", moved: "Moved", left_view: "Out of view", ambiguous: "Which one?", hand: "Hand guidance", update: "Update", answer: "Answer", done: "Got it", stopped: "Stopped", you: "You said" };
 function show(e) {
   $("status").className = e.status || ""; $("status").textContent = e.reply;
   if (e.kind !== "you") $("caption").textContent = e.reply;
@@ -99,6 +113,7 @@ async function start(body) {
     const raw = await r.text(); let e; try { e = JSON.parse(raw); } catch { throw new Error("Server error (" + r.status + ")"); }
     if (!r.ok) { if (r.status === 400) { $("status").textContent = "Sorry, I didn't catch that. Say it again?"; busy = false; return; } throw new Error(e.detail || "Request failed"); }
     if (e.text) show({ kind: "you", reply: "“" + e.text + "”" });
+    applySetting(e.setting);
     show({ ...e, kind: e.kind || "start" }); play(e.audio_url); setActive(!!e.active, e.target);
   } catch (err) { $("status").textContent = "Error: " + err.message; }
   busy = false;
@@ -140,6 +155,9 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); stopRec(); } });
 $("stop").addEventListener("click", stopFind);
+$("vol").addEventListener("input", (e) => { VOL = +e.target.value; player.volume = VOL; });
+$("rate").addEventListener("input", (e) => { RATE = +e.target.value; player.playbackRate = RATE; });
+$("precise").addEventListener("change", (e) => { const fd = new FormData(); fd.append("mode", e.target.checked ? "precise" : "normal"); fetch("/api/find/detail", { method: "POST", body: fd }); });
 $("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (!q) return; const fd = new FormData(); fd.append("question", q); start(fd); });
 $("hand").addEventListener("change", (e) => { const fd = new FormData(); fd.append("enabled", e.target.checked); fetch("/api/find/hand", { method: "POST", body: fd }); });
 $("begin").addEventListener("click", async () => {
