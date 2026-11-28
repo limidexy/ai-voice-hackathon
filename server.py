@@ -24,6 +24,7 @@ from PIL import Image, ImageDraw
 
 import ai_services
 from booth import Booth, EN_NAMES, TONES
+from guard import Guard
 from camera_preview import _chinese_font
 from scene_description import POSITIONS, Detection, detect_objects, open_camera, read_frame, scene_sentence
 
@@ -364,7 +365,15 @@ booth = Booth()
 marks: dict[str, tuple[list[str], float, bytes | None]] = {}
 watcher = Watcher(events)
 vision = Vision()
-vision.on_detections = watcher.update
+guard = Guard(booth, vision, events)
+
+
+def _on_detections(dets: list[dict]) -> None:
+    watcher.update(dets)
+    guard.update(dets)
+
+
+vision.on_detections = _on_detections
 app = FastAPI(title="Voice Eyes")
 
 
@@ -401,8 +410,15 @@ def assist_page() -> str:
 def mark() -> dict:
     """Called when the speaker presses talk: remember what was in the box at that moment."""
     items = vision.center_items()
+    guard.hush(10, items)
     marks["last"] = (items, time.monotonic(), vision.center_crop())
     return {"center_items": [booth.display(i) for i in items]}
+
+
+@app.post("/api/guard")
+def set_guard(enabled: bool = Form(...)) -> dict:
+    guard.enabled = enabled
+    return {"guard": guard.enabled}
 
 
 @app.get("/api/booth/state")
@@ -435,6 +451,7 @@ def booth_ask(audio: UploadFile | None = File(None), text: str | None = Form(Non
     image = mark_image if fresh else vision.center_crop()
     result = booth.handle(text, items, image)
     item = (result.get("item") or "").strip()
+    guard.hush(5, items + ([item] if item else []))
     if item:
         vision.highlight = (item, time.monotonic() + 5)
     try:
@@ -450,7 +467,7 @@ def booth_ask(audio: UploadFile | None = File(None), text: str | None = Form(Non
 @app.get("/api/health")
 def health() -> dict:
     return {**ai_services.status(), "camera": vision.error is None and vision.jpeg is not None,
-            "camera_error": vision.error, "watch": watcher.enabled}
+            "camera_error": vision.error, "watch": watcher.enabled, "guard": guard.enabled}
 
 
 @app.get("/api/scene")

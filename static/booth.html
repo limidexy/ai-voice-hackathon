@@ -28,6 +28,7 @@ h3{margin:0 0 10px;font-size:14px;color:var(--dim);font-weight:500;letter-spacin
 .msg .meta{font-size:12px;color:var(--dim);margin-bottom:2px}
 .msg.zh{background:#1c2330;align-self:flex-start}.msg.en{background:#1d2a26;align-self:flex-start}
 .msg.ai{background:#2b2410;border:1px solid #5a4710;align-self:flex-end;font-size:18px}
+.msg.guard{background:#10283a;border:1px solid #1f5f86;align-self:flex-end;font-size:18px}
 .msg.err{background:#2a1515;color:#ffb3b3}
 .talk{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:14px}
 #mic{width:128px;height:128px;border-radius:50%;border:none;background:var(--gold);color:#1a1400;font-size:18px;font-weight:700;cursor:pointer;transition:.15s;user-select:none;-webkit-user-select:none;touch-action:none}
@@ -63,7 +64,8 @@ button.s{background:#252b35;color:var(--text);border:none;border-radius:10px;pad
 <h3 style="margin-top:16px">对话 · CONVERSATION</h3>
 <div id="chat"></div>
 <div class="talk">
-<label class="hf"><input type="checkbox" id="hf"> 免按键对话 Hands-free</label>
+<label class="hf"><input type="checkbox" id="guard" checked> 主动提醒：拿起有规则的东西时 AI 自己开口</label>
+<label class="hf"><input type="checkbox" id="hf"> 免按键对话（框里有东西时才听）</label>
 <button id="mic">按住说话<br>Hold to talk</button>
 <div class="hint">按住按钮或空格键说话，按下时会锁定框里的物品；说话时会打断 AI</div>
 <form id="ask"><input id="q" placeholder="也可以打字：这个可以借走 / Can I take this one?"><button class="s">发送</button></form>
@@ -101,10 +103,19 @@ async function poll() {
     const h = await (await fetch("/api/health")).json();
     const set = (id, ok) => $(id).className = "chip " + (ok ? "ok" : "bad");
     set("c-cam", h.camera); set("c-ai", h.openai); set("c-voice", h.elevenlabs);
-    if (!recorder) renderState(await (await fetch("/api/booth/state")).json());
+    if (!recorder) { const st = await (await fetch("/api/booth/state")).json(); renderState(st); if (st.center_items && st.center_items.length) boxSeen = Date.now(); }
   } catch { $("c-cam").className = "chip bad"; }
 }
-setInterval(poll, 800); poll();
+let boxSeen = 0;
+setInterval(poll, 450); poll();
+const es = new EventSource("/api/events");
+es.onmessage = (m) => {
+  const e = JSON.parse(m.data);
+  if (e.type !== "guard") return;
+  bubble("guard", `AI 主动提醒 · ${e.reply_lang === "zh" ? "中文" : "English"} · 没人问，它看到有人拿起了${e.item}`, e.text);
+  if (!recorder && !hf.speaking && !busy) play(e.audio_url);
+};
+$("guard").addEventListener("change", (e) => { const fd = new FormData(); fd.append("enabled", e.target.checked); fetch("/api/guard", { method: "POST", body: fd }); });
 
 async function send(body) {
   busy = true; $("mic").className = "busy"; $("mic").innerHTML = "翻译中…<br>Thinking";
@@ -187,7 +198,9 @@ function hfFrame(buf) {
   $("mic").style.setProperty("--lv", Math.min(1, rms / (thr * 2)).toFixed(2));
   if (busy) return;
   if (!hf.speaking) {
-    hf.above = rms > thr ? hf.above + 1 : 0;
+    // Only listen while something is held in the picking box: that is the "I'm talking about this" signal.
+    const boxActive = Date.now() - boxSeen < 2500;
+    hf.above = rms > thr && boxActive ? hf.above + 1 : 0;
     if (hf.above * sec >= (playing ? 0.25 : 0.15)) {
       hf.speaking = true; hf.rec = [...hf.ring]; hf.below = 0; hf.started = performance.now();
       stopAudio();                                              // barge-in
