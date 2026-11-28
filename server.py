@@ -438,20 +438,21 @@ def find_start(audio: UploadFile | None = File(None), question: str | None = For
     return {"question": question, **finder.start(question)}
 
 
-def _setting_intent(text: str) -> dict | None:
+def _setting_intent(text: str, zh: bool = False) -> dict | None:
     t = text.lower()
-    if re.search(r"louder|speak up|turn (it )?up|volume up|大声|大点声", t):
-        return {"volume": 1, "reply": "Sure, I'll speak louder."}
-    if re.search(r"quieter|softer|lower your voice|turn (it )?down|volume down|too loud|小声|小点声", t):
-        return {"volume": -1, "reply": "Okay, I'll speak more quietly."}
-    if re.search(r"slower|slow down|too fast|慢一点|说慢", t):
-        return {"rate": -1, "reply": "Okay, I'll slow down."}
-    if re.search(r"faster|speed up|too slow|快一点|说快", t):
-        return {"rate": 1, "reply": "Sure, I'll speak faster."}
-    if re.search(r"more (precise|detail|accurate|exact)|be (precise|exact|specific)|precisely|准确|精确|详细", t):
-        return {"detail": "precise", "reply": "Got it. I'll use clock directions and distances."}
+    pick = lambda cn, en: cn if zh else en
+    if re.search(r"louder|speak up|turn (it )?up|volume up|大声|大点声|声音大", t):
+        return {"volume": 1, "reply": pick("好的，我大声一点。", "Sure, I'll speak louder.")}
+    if re.search(r"quieter|softer|lower your voice|turn (it )?down|volume down|too loud|小声|小点声|声音小|太吵", t):
+        return {"volume": -1, "reply": pick("好的，我小声一点。", "Okay, I'll speak more quietly.")}
+    if re.search(r"slower|slow down|too fast|慢一点|慢点|说慢", t):
+        return {"rate": -1, "reply": pick("好的，我说慢一点。", "Okay, I'll slow down.")}
+    if re.search(r"faster|speed up|too slow|快一点|快点|说快", t):
+        return {"rate": 1, "reply": pick("好的，我说快一点。", "Sure, I'll speak faster.")}
+    if re.search(r"more (precise|detail|accurate|exact)|be (precise|exact|specific)|precisely|准确|精确|详细|具体", t):
+        return {"detail": "precise", "reply": pick("好的，我会用钟点方向和距离告诉你。", "Got it. I'll use clock directions and distances.")}
     if re.search(r"less detail|keep it (short|simple)|simpler|shorter|简单|简短", t):
-        return {"detail": "normal", "reply": "Okay, I'll keep it short."}
+        return {"detail": "normal", "reply": pick("好的，我说简短一点。", "Okay, I'll keep it short.")}
     return None
 
 
@@ -476,8 +477,9 @@ def find_talk(audio: UploadFile | None = File(None), text: str | None = Form(Non
     junk = {"", "谢谢", "谢谢观看", "谢谢大家", "字幕", "thank you", "thanks for watching", "you", "bye", "嗯", "啊"}
     if text.strip(" .,!?。，！？…").lower() in junk:
         raise HTTPException(400, "没有听清")
-    zh = bool(re.search(r"[\u4e00-\u9fff]", text))
-    setting = _setting_intent(text)
+    from findmode import set_lang_from
+    zh = set_lang_from(text) == "zh"
+    setting = _setting_intent(text, zh)
     if setting:
         from findmode import DETAIL
         if "detail" in setting:
@@ -494,7 +496,7 @@ def find_talk(audio: UploadFile | None = File(None), text: str | None = Form(Non
         return {"text": text, **finder.start(text), "active": True}
     if re.search(r"^(停|停止|停下|不用了|不用找了|算了吧?|好了|拿到了|\bstop\b|never ?mind|got it)", text.lower()):
         finder.stop()
-        reply = "Okay, I'll stop. Just ask when you need me again."
+        reply = "好的，不找了。需要时再叫我。" if zh else "Okay, I'll stop. Just ask when you need me again."
         path, _ = ai_services.speak_to_file(reply)
         return {"text": text, "kind": "stopped", "reply": reply, "audio_url": events.add_audio(path), "active": False}
     if not finder.active:

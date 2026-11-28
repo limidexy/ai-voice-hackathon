@@ -42,12 +42,17 @@ def parse_target(question: str) -> str | None:
     return SYNONYMS.get(hit, hit) if hit else None
 
 
-DETAIL = {"mode": "normal"}
+DETAIL = {"mode": "normal", "lang": "en"}  # lang follows whatever the user last spoke
+
+
+def set_lang_from(text: str) -> str:
+    DETAIL["lang"] = "zh" if re.search(r"[\u4e00-\u9fff]", text) else "en"
+    return DETAIL["lang"]
 
 
 def temp_find_object(question: str, detections: list[dict]) -> dict:
     """Stand-in with the same output shape as the teammate's ai_services.find_object."""
-    lang = "en"  # the product speaks English by default
+    lang = DETAIL["lang"]
     target = parse_target(question)
     en = (EN_NAMES.get(target) or {"水杯": "cup"}.get(target, target)) if target else ""
     if not target:
@@ -71,8 +76,11 @@ def temp_find_object(question: str, detections: list[dict]) -> dict:
     dist = {"大": "很近", "中": "不远", "小": "有点远"}.get(d["size"], "")
     clock = round(9 + cx * 6) % 12 or 12  # left edge = 9 o'clock, centre = 12, right edge = 3
     reach = {"大": "within reach", "中": "about an arm's length away", "小": "a few steps away"}.get(d["size"], "")
-    if lang == "zh":
-        reply = f"{target}在镜头{DIR_ZH[direction]}" + (f"，靠着{near['name']}" if near else "") + (f"，{dist}" if dist else "") + "。"
+    if lang == "zh" and DETAIL["mode"] == "precise":
+        reach_zh = {"大": "伸手就能拿到", "中": "大约一臂远", "小": "还有几步远"}.get(d["size"], "")
+        reply = f"{target}在你{clock}点钟方向，{reach_zh}" + (f"，就在{near['name']}旁边" if near else "") + "。"
+    elif lang == "zh":
+        reply = f"{target}在你{DIR_ZH[direction]}" + (f"，靠着{near['name']}" if near else "") + (f"，{dist}" if dist else "") + "。"
     else:
         if DETAIL["mode"] == "precise":
             reply = f"The {en} is at {clock} o'clock, {reach}" + (f", just beside the {EN_NAMES.get(near['name'], near['name'])}" if near else "") + "."
@@ -107,7 +115,7 @@ VISION_PROMPT = """你在帮一位低视力用户找东西。附图是他的摄�
 - 没看到：建议用户把镜头往哪边慢慢转。
 - 用户看不见，所以不要说“看画面”“你看”。
 - {detail}
-- reply 一律用自然的英文口语（reply_lang 填 en），物品名也用英文，比如 "Your cup is on your right, next to the laptop, quite close."。"""
+- 用户最后一句话是什么语言，reply 就用什么语言（中文就用简体中文，英文就用自然的英文口语，物品名也用对应语言），reply_lang 填 zh 或 en。"""
 
 
 def vision_find(question: str, detections: list[dict], jpeg: bytes | None) -> dict | None:
@@ -171,7 +179,7 @@ class FindSession:
         if text in self.tts_cache:
             return self.tts_cache[text]
         try:
-            path, _ = ai_services.speak_to_file(text, "Speak in calm, clear, warm English, like a friendly guide walking beside a low-vision person. Short and reassuring.")
+            path, _ = ai_services.speak_to_file(text, "Speak calmly, clearly and warmly, like a friendly guide walking beside a low-vision person. Short and reassuring.")
             url = self.events.add_audio(path)
             self.tts_cache[text] = url
             return url
@@ -301,7 +309,7 @@ class FindSession:
         hx, hy = _center(hand["box"])
         b, h = target["box"], hand["box"]
         overlap = max(0, min(b[2], h[2]) - max(b[0], h[0])) * max(0, min(b[3], h[3]) - max(b[1], h[1]))
-        zh = False  # English guidance
+        zh = DETAIL["lang"] == "zh"
         if overlap > 0.25 * (h[2] - h[0]) * (h[3] - h[1]):
             key, text = "touch", ("碰到了，就在你手边。" if zh else "You've got it!")
         elif abs(tx - hx) > 0.10:
