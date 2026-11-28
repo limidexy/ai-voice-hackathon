@@ -51,6 +51,52 @@ def det_to_dict(d: Detection, width: int, height: int) -> dict:
     }
 
 
+def _iou(a, b) -> float:
+    x1, y1, x2, y2 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+class LabelSmoother:
+    """Keeps a label vote per object across frames so names stop flickering."""
+
+    def __init__(self) -> None:
+        self.tracks: list[dict] = []
+        self.next_id = 1
+
+    def update(self, detections: list[Detection]) -> list[Detection]:
+        from collections import Counter
+        from dataclasses import replace
+
+        now = time.monotonic()
+        used: set[int] = set()
+        out: list[Detection] = []
+        for d in sorted(detections, key=lambda d: -d.confidence):
+            best, best_iou = None, 0.3
+            for i, t in enumerate(self.tracks):
+                if i in used:
+                    continue
+                overlap = _iou(d.bounds, t["box"])
+                if overlap > best_iou:
+                    best, best_iou = i, overlap
+            if best is None:
+                self.tracks.append({"id": self.next_id, "box": d.bounds, "votes": Counter(), "measures": {}, "seen": now})
+                self.next_id += 1
+                best = len(self.tracks) - 1
+            used.add(best)
+            t = self.tracks[best]
+            for name in t["votes"]:
+                t["votes"][name] *= 0.9  # older frames count a bit less
+            t["votes"][d.name] += d.confidence
+            t["measures"][d.name] = d.measure
+            t["box"], t["seen"] = d.bounds, now
+            name = "人" if d.name == "人" else t["votes"].most_common(1)[0][0]
+            out.append(replace(d, name=name, measure=t["measures"].get(name, "个")))
+        self.tracks = [t for t in self.tracks if now - t["seen"] < 1.5]
+        return sorted(out, key=lambda d: d.position)
+
+
 class Vision:
     """Owns the camera: keeps the newest frame, detections and annotated JPEG."""
 
@@ -64,6 +110,7 @@ class Vision:
         self.error: str | None = None
         self.on_detections = None  # callback(list[dict])
         self.highlight: tuple[str, float] | None = None  # (item name, until monotonic)
+        self.smoother = LabelSmoother()
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
@@ -90,7 +137,7 @@ class Vision:
                 time.sleep(2)
 
     def _detect(self, frame: np.ndarray) -> None:
-        detections = detect_objects(frame)
+        detections = self.smoother.update(detect_objects(frame))
         h, w = frame.shape[:2]
         dicts = [det_to_dict(d, w, h) for d in detections]
         with self.lock:
@@ -156,7 +203,9 @@ class Vision:
         # A little margin around the picking box so hands and edges are visible.
         x1, y1 = int(max(0, CENTER[0] - 0.05) * w), int(max(0, CENTER[1] - 0.05) * h)
         x2, y2 = int(min(1, CENTER[2] + 0.05) * w), int(min(1, CENTER[3] + 0.05) * h)
-        ok, buffer = cv2.imencode(".jpg", frame[y1:y2, x1:x2], [cv2.IMWRITE_JPEG_QUALITY, 88])
+        crop = frame[y1:y2, x1:x2]
+        crop = cv2.resize(crop, (512, max(1, int(512 * crop.shape[0] / crop.shape[1]))))
+        ok, buffer = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return buffer.tobytes() if ok else None
 
     def center_items(self) -> list[str]:

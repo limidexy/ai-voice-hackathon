@@ -167,10 +167,10 @@ class Booth:
             client = OpenAI(api_key=ai_services.openai_key(), timeout=25, max_retries=0)
             content: list[dict] = [{"type": "input_text", "text": "JSON input:\n" + json.dumps(payload, ensure_ascii=False)}]
             if image:
-                content.append({"type": "input_image", "detail": "high",
+                content.append({"type": "input_image", "detail": "low",
                                 "image_url": "data:image/jpeg;base64," + base64.b64encode(image).decode()})
             model = os.getenv("BOOTH_MODEL", "gpt-5.5")
-            extra = {"reasoning": {"effort": os.getenv("BOOTH_EFFORT", "low")}} if model.startswith(("gpt-5", "o")) else {}
+            extra = {"reasoning": {"effort": os.getenv("BOOTH_EFFORT", "none")}} if model.startswith(("gpt-5", "o")) else {}
             response = client.responses.create(
                 model=model,
                 instructions=BOOTH_PROMPT,
