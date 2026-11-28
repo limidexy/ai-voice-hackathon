@@ -65,8 +65,21 @@ MEASURE_WORDS = {
     name: measure for measure, names in MEASURE_WORD_GROUPS.items() for name in names
 }
 
+# Open-vocabulary booth items (YOLO-World). English prompt -> Chinese name.
+WORLD_VOCAB = {
+    "computer mouse": "鼠标", "keyboard": "键盘", "soda can": "易拉罐", "water bottle": "水瓶",
+    "cup": "杯子", "mobile phone": "手机", "laptop": "笔记本电脑", "book": "书", "notebook": "笔记本",
+    "pen": "笔", "headphones": "耳机", "charger": "充电器", "sticker": "贴纸", "badge": "徽章",
+    "tote bag": "帆布袋", "sunglasses": "墨镜", "snack bag": "零食", "scissors": "剪刀", "person": "人",
+}
+WORLD_MEASURES = {"pen": "支", "headphones": "副", "sunglasses": "副", "book": "本", "notebook": "本",
+                  "mobile phone": "部", "laptop": "台", "sticker": "张"}
+DETECTOR = __import__("os").getenv("DETECTOR", "world")
+OBJECT_NAMES.update(WORLD_VOCAB)
+MEASURE_WORDS.update(WORLD_MEASURES)
+
 POSITIONS = ("左侧", "正前方", "右侧")
-MIN_CONFIDENCE = 0.50
+MIN_CONFIDENCE = 0.20 if DETECTOR == "world" else 0.50
 STANDARD_IMAGE_SIZE = 640
 
 
@@ -122,9 +135,27 @@ def _ensure_camera_permission() -> None:
 
 @lru_cache(maxsize=1)
 def _load_model() -> YOLO:
-    weights = Path.home() / ".cache" / "yolo-scene-description" / "yolov8n.pt"
-    weights.parent.mkdir(parents=True, exist_ok=True)
-    return YOLO(str(weights))
+    cache = Path.home() / ".cache" / "yolo-scene-description"
+    cache.mkdir(parents=True, exist_ok=True)
+    if DETECTOR == "world":
+        import hashlib
+
+        tag = hashlib.md5("|".join(WORLD_VOCAB).encode()).hexdigest()[:8]
+        baked = cache / f"booth-world-{tag}.pt"
+        try:
+            if baked.exists():
+                print(f"开放词汇模型：{len(WORLD_VOCAB)} 类", file=sys.stderr)
+                return YOLO(str(baked))
+            from ultralytics import YOLOWorld
+
+            model = YOLOWorld(str(cache / "yolov8s-worldv2.pt"))
+            model.set_classes(list(WORLD_VOCAB))
+            model.save(str(baked))
+            print(f"开放词汇模型已生成：{len(WORLD_VOCAB)} 类", file=sys.stderr)
+            return YOLO(str(baked))
+        except Exception as error:
+            print(f"开放词汇模型加载失败，改用 COCO：{error}", file=sys.stderr)
+    return YOLO(str(cache / "yolov8n.pt"))
 
 
 def _classify_box(name: str, box: list[float], width: int, height: int, confidence: float) -> Detection:

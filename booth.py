@@ -13,6 +13,9 @@ EN_NAMES = {
     "鼠标": "mouse", "键盘": "keyboard", "手机": "phone", "笔记本电脑": "laptop", "杯子": "cup",
     "瓶子": "bottle", "书": "book", "剪刀": "scissors", "遥控器": "remote", "背包": "backpack",
     "雨伞": "umbrella", "时钟": "clock", "花瓶": "vase", "泰迪熊玩偶": "teddy bear", "椅子": "chair",
+    "易拉罐": "soda can", "水瓶": "water bottle", "笔记本": "notebook", "笔": "pen", "耳机": "headphones",
+    "充电器": "charger", "贴纸": "sticker", "徽章": "badge", "帆布袋": "tote bag", "墨镜": "sunglasses",
+    "零食": "snack",
 }
 
 BOOTH_PROMPT = """你是展位上的现场口译员。展位主人说中文，访客说英文。
@@ -63,6 +66,8 @@ class Booth:
         speaker_lang = "zh" if re.search(r"[\u4e00-\u9fff]", text) else "en"
         lowered = text.lower()
         named = [zh for zh, en in EN_NAMES.items() if zh in text or re.search(rf"\b{en}\b", lowered)]
+        named = [n for n in sorted(named, key=len, reverse=True)
+                 if not any(n != m and n in m for m in named)]  # 笔 inside 笔记本 -> keep 笔记本
         wants_language = bool(re.search(r"中文|英文|英语|chinese|english", lowered)) and len(text) <= 30
         heard = text
         if self.pending and named and len(text) <= 16 and not wants_language:
