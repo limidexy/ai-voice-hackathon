@@ -1,58 +1,77 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>声眼 · 找东西</title>
+<title>Voice Eyes</title>
 <style>
-:root{--bg:#0d1015;--card:#161a21;--line:#252b35;--text:#f2f4f7;--dim:#9aa3b2;--gold:#ffc400;--mint:#6aebb3;--blue:#7aa7ff;--red:#ff6b6b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC",sans-serif}
-header{display:flex;align-items:center;gap:14px;padding:14px 24px;border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:22px}h1 b{color:var(--mint)}.sub{color:var(--dim);font-size:14px}
-header a{margin-left:auto;color:var(--dim);font-size:14px}
-main{display:grid;grid-template-columns:1.5fr 1fr;gap:18px;padding:18px 24px}
-@media(max-width:1000px){main{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
-#video{width:100%;border-radius:12px;background:#000;display:block}
-#status{font-size:30px;line-height:1.35;font-weight:700;min-height:84px}
+:root{--bg:#06080c;--panel:rgba(20,24,32,.74);--line:rgba(255,255,255,.08);--text:#f4f6f9;--dim:#8f98a8;--mint:#4ff0b0;--mint2:#22c38a;--gold:#ffc400;--blue:#6ea8ff;--red:#ff5d6c}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;color:var(--text);font-family:-apple-system,"SF Pro Display",Inter,sans-serif;overflow:hidden;
+background:radial-gradient(1100px 600px at 0% -10%,rgba(79,240,176,.12),transparent 60%),radial-gradient(900px 600px at 110% 120%,rgba(110,168,255,.12),transparent 60%),var(--bg)}
+header{display:flex;align-items:center;gap:14px;padding:14px 28px;height:70px}
+.mark{width:40px;height:40px;border-radius:13px;background:conic-gradient(from 210deg,var(--mint),var(--blue),var(--mint));display:grid;place-items:center;box-shadow:0 6px 26px rgba(79,240,176,.35)}
+.mark::after{content:"";width:16px;height:16px;border-radius:50%;background:#04130d;box-shadow:0 0 0 4px rgba(4,19,13,.3)}
+h1{margin:0;font-size:22px;letter-spacing:-.02em}h1 b{background:linear-gradient(90deg,var(--mint),var(--blue));-webkit-background-clip:text;color:transparent}
+.sub{color:var(--dim);font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(380px,1fr);gap:20px;padding:0 28px 22px;height:calc(100vh - 70px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.stage{position:relative;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+#video{width:100%;height:100%;object-fit:contain}
+.ov{position:absolute;background:rgba(6,8,12,.62);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:14px;padding:10px 14px}
+.live{top:16px;left:16px;font-size:12px;font-weight:700;letter-spacing:.12em;display:flex;align-items:center;gap:8px}
+.live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--red);animation:blink 1.4s infinite}
+.caption{left:16px;right:16px;bottom:16px;font-size:26px;font-weight:700;line-height:1.35;text-align:center;padding:16px 20px}
+.side{display:flex;flex-direction:column;gap:14px;padding:20px;min-height:0}
+#status{font-size:28px;line-height:1.35;font-weight:700;min-height:76px}
 #status.found{color:var(--mint)}#status.not_seen{color:var(--gold)}#status.ambiguous{color:var(--blue)}
-#target{color:var(--dim);margin-top:6px;font-size:15px}
-.row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
-button{font:inherit;border:none;border-radius:14px;padding:16px 20px;font-size:18px;font-weight:700;cursor:pointer}
+#target{color:var(--dim);font-size:14px;margin-top:-6px}
+.row{display:flex;gap:10px}
+button{font:inherit;border:none;border-radius:14px;padding:15px 18px;font-size:17px;font-weight:700;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:4px solid var(--gold);outline-offset:3px}
-#talk{background:var(--mint);color:#06140e;flex:1;min-width:200px}
-#talk.rec{background:var(--red);color:#fff}
-#stop{background:#3a2020;color:#ffb3b3;flex:1;min-width:140px}
-#stop:disabled{opacity:.4;cursor:default}
-form{display:flex;gap:10px;margin-top:12px}input[type=text]{flex:1;background:#0d1015;border:1px solid var(--line);color:var(--text);border-radius:12px;padding:14px;font-size:18px}
-#go{background:#252b35;color:var(--text)}
-.opt{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:16px}.opt input{width:20px;height:20px}
-.keys{color:var(--dim);font-size:13px;margin-top:10px;line-height:1.6}
-#log{margin-top:16px;display:flex;flex-direction:column;gap:8px;max-height:30vh;overflow:auto}
-.ev{background:#11151b;border-left:4px solid var(--blue);border-radius:8px;padding:8px 12px;font-size:16px}
-.ev.hand{border-color:var(--gold)}.ev.appeared,.ev.moved,.ev.start{border-color:var(--mint)}.ev.left_view{border-color:var(--red)}
-.ev small{display:block;color:var(--dim);font-size:12px}
-#start{position:fixed;inset:0;background:rgba(8,10,14,.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9;text-align:center}
-#start button{background:var(--mint);color:#06140e;font-size:22px;padding:18px 48px;border-radius:99px}
+#talk{background:linear-gradient(135deg,var(--mint),var(--mint2));color:#03140d;flex:1.4;box-shadow:0 10px 30px rgba(34,195,138,.3)}
+#talk.rec{background:linear-gradient(135deg,#ff8a95,var(--red));color:#fff}
+#stop{background:rgba(255,93,108,.14);color:#ffb3ba;border:1px solid rgba(255,93,108,.35);flex:1}
+#stop:disabled{opacity:.35;cursor:default}
+form{display:flex;gap:10px}input[type=text]{flex:1;background:rgba(0,0,0,.35);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:12px 14px;font-size:16px}
+#go{background:rgba(255,255,255,.08);color:var(--text);border:1px solid var(--line)}
+.opt{display:flex;align-items:center;gap:10px;font-size:14px;color:#c9cfda}.opt input{width:18px;height:18px;accent-color:var(--mint)}
+#meter{height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}
+.keys{color:var(--dim);font-size:12px}
+h3{margin:0;font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.14em;display:flex;align-items:center;gap:8px}h3::after{content:"";flex:1;height:1px;background:var(--line)}
+#log{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.ev{background:rgba(255,255,255,.04);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:12px;padding:9px 12px;font-size:16px;animation:pop .3s}
+.ev.hand{border-left-color:var(--gold)}.ev.appeared,.ev.moved,.ev.start,.ev.answer{border-left-color:var(--mint)}.ev.left_view{border-left-color:var(--red)}
+.ev.done{border-left-color:var(--mint);background:rgba(79,240,176,.12);font-weight:700}
+.ev.you{border-left-color:#555;color:#c9cfda;font-style:italic}
+.ev small{display:block;color:var(--dim);font-size:11px;letter-spacing:.04em;margin-bottom:2px;font-style:normal}
+#start{position:fixed;inset:0;background:radial-gradient(800px 500px at 50% 40%,rgba(79,240,176,.14),transparent 70%),rgba(4,6,9,.97);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9;text-align:center}
+#start h1{font-size:64px;letter-spacing:-.04em}#start .sub{font-size:18px;max-width:640px}
+#start .mark{width:76px;height:76px;border-radius:24px}#start .mark::after{width:28px;height:28px}
+#start button{background:linear-gradient(90deg,var(--mint),var(--blue));color:#03140d;font-size:20px;padding:16px 52px;border-radius:99px;box-shadow:0 10px 40px rgba(79,240,176,.3)}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes blink{50%{opacity:.25}}
+@media(max-width:1000px){body{overflow:auto}main{grid-template-columns:1fr;height:auto}.stage{min-height:50vh}}
 </style>
 </head>
 <body>
-<div id="start"><h1>声眼 <b>找东西</b></h1><p class="sub">说出你要找的东西，跟着声音把它拿到手</p><button id="begin" autofocus>开始（回车）</button></div>
-<header><h1>声眼 <b>找东西</b></h1><span class="sub">帮低视力用户在陌生桌面找东西，一直引导到手拿到为止</span><a href="/booth" style="opacity:.35">·</a></header>
+<div id="start"><div class="mark"></div><h1>Voice <b>Eyes</b></h1><p class="sub">Ask for anything on the table. It guides you there, and then guides your hand until you've got it.</p><button id="begin" autofocus>Start (Enter)</button></div>
+<header><div class="mark"></div><div><h1>Voice <b>Eyes</b></h1><div class="sub">Find it, then reach it · a voice guide for low-vision users</div></div><a href="/booth" style="margin-left:auto;opacity:.2;color:var(--dim)">·</a></header>
 <main>
-<section class="card"><img id="video" src="/api/video" alt="摄像头画面"></section>
-<section class="card">
-  <div id="status" role="status" aria-live="assertive">直接说"帮我找水杯"开始</div>
+<section class="card stage"><img id="video" src="/api/video" alt="Live camera view"><div class="ov live">LIVE</div><div class="ov caption" id="caption">Say “Find my cup”</div></section>
+<section class="card side">
+  <div id="status" role="status" aria-live="assertive">Just say “Find my cup”.</div>
   <div id="target"></div>
   <div class="row">
-    <button id="talk" aria-label="按住说出要找的东西">按住说话（空格）</button>
-    <button id="stop" disabled aria-label="停止找东西">停止（Esc）</button>
+    <button id="talk" aria-label="Hold to talk">Hold to talk (Space)</button>
+    <button id="stop" disabled aria-label="Stop searching">Stop (Esc)</button>
   </div>
-  <form id="ask"><input type="text" id="q" placeholder="或输入：帮我找水瓶" aria-label="要找的东西"><button id="go">开始找</button></form>
-  <label class="opt"><input type="checkbox" id="hfree" checked> 一直在听（直接说话，不用按键；它说话时你开口就会停下）</label>
-  <div id="meter" style="height:8px;border-radius:4px;background:#252b35;margin-top:8px;overflow:hidden"><div id="lvl" style="height:100%;width:0;background:var(--mint);transition:width .08s"></div></div>
-  <label class="opt"><input type="checkbox" id="hand" checked> 引导手去拿（手往右一点……碰到了）</label>
-  <div class="keys">键盘：按住空格说话 · 回车开始 · Esc 停止 · Tab 切换按钮</div>
+  <label class="opt"><input type="checkbox" id="hfree" checked> Always listening — just talk; speak over it to interrupt</label>
+  <div id="meter"><div id="lvl" style="height:100%;width:0;background:var(--mint);transition:width .08s"></div></div>
+  <label class="opt"><input type="checkbox" id="hand" checked> Guide my hand to it (“move your hand right… got it”)</label>
+  <form id="ask"><input type="text" id="q" placeholder="Or type: find my water bottle" aria-label="What to find"><button id="go">Find</button></form>
+  <div class="keys">Keyboard: hold Space to talk · Enter to type · Esc to stop · Tab to move</div>
+  <h3>CONVERSATION</h3>
   <div id="log"></div>
 </section>
 </main>
@@ -61,31 +80,32 @@ const $ = (id) => document.getElementById(id);
 let player = new Audio(), recorder = null, chunks = [], busy = false;
 function play(url) { player.pause(); if (!url) return; player = new Audio(url); player.play().catch(() => {}); }  // a new hint stops the old one
 function esc(s) { return (s || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
-const KIND = { start: "开始", appeared: "进入画面", moved: "位置变了", left_view: "离开画面", ambiguous: "有多个", hand: "引导手", update: "更新", answer: "回答你", done: "找到啦", stopped: "已停止", you: "你说" };
+const KIND = { start: "Started", appeared: "In view", moved: "Moved", left_view: "Out of view", ambiguous: "Which one?", hand: "Hand guidance", update: "Update", answer: "Answer", done: "Got it", stopped: "Stopped", you: "You said" };
 function show(e) {
   $("status").className = e.status || ""; $("status").textContent = e.reply;
+  if (e.kind !== "you") $("caption").textContent = e.reply;
   const d = document.createElement("div"); d.className = "ev " + (e.kind || "");
   d.innerHTML = `<small>${new Date().toLocaleTimeString()} · ${KIND[e.kind] || e.kind}</small>${esc(e.reply)}`;
   $("log").prepend(d);
 }
 function setActive(on, target) {
   $("stop").disabled = !on;
-  $("target").textContent = on ? `正在找：${target || "？"} · 移动镜头或物品，我会跟着提示` : "";
+  $("target").textContent = on ? `Looking for: ${target || "?"} · move the camera or the item, I'll keep guiding you` : "";
 }
 async function start(body) {
-  busy = true; $("status").className = ""; $("status").textContent = "听到了，正在找……";
+  busy = true; $("status").className = ""; $("status").textContent = "Got it, looking…";
   try {
     const r = await fetch("/api/find/talk", { method: "POST", body });
-    const raw = await r.text(); let e; try { e = JSON.parse(raw); } catch { throw new Error("服务器出错（" + r.status + "）"); }
-    if (!r.ok) { if (r.status === 400) { $("status").textContent = "没听清，再说一次？"; busy = false; return; } throw new Error(e.detail || "请求失败"); }
+    const raw = await r.text(); let e; try { e = JSON.parse(raw); } catch { throw new Error("Server error (" + r.status + ")"); }
+    if (!r.ok) { if (r.status === 400) { $("status").textContent = "Sorry, I didn't catch that. Say it again?"; busy = false; return; } throw new Error(e.detail || "Request failed"); }
     if (e.text) show({ kind: "you", reply: "“" + e.text + "”" });
     show({ ...e, kind: e.kind || "start" }); play(e.audio_url); setActive(!!e.active, e.target);
-  } catch (err) { $("status").textContent = "出错：" + err.message; }
+  } catch (err) { $("status").textContent = "Error: " + err.message; }
   busy = false;
 }
 async function stopFind() {
   await fetch("/api/find/stop", { method: "POST" }); player.pause();
-  setActive(false); $("status").className = ""; $("status").textContent = "已停止。说出新的东西继续找。";
+  setActive(false); $("status").className = ""; $("status").textContent = "Stopped. Tell me what to find next.";
 }
 const es = new EventSource("/api/events");
 es.onmessage = (m) => {
@@ -99,17 +119,17 @@ async function startRec() {
   player.pause();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { $("status").textContent = "没有麦克风权限：请在地址栏左侧允许麦克风。"; return; }
+  catch { $("status").textContent = "Microphone blocked: allow it from the icon left of the address bar."; return; }
   chunks = []; recorder = new MediaRecorder(stream);
   recorder.ondataavailable = (ev) => chunks.push(ev.data);
   recorder.onstop = () => {
     stream.getTracks().forEach((t) => t.stop());
     const blob = new Blob(chunks, { type: recorder.mimeType }); recorder = null;
-    $("talk").className = ""; $("talk").textContent = "按住说话（空格）";
+    $("talk").className = ""; $("talk").textContent = "Hold to talk (Space)";
     if (blob.size < 2000) return;
     const fd = new FormData(); fd.append("audio", blob, "speech." + (blob.type.includes("mp4") ? "mp4" : "webm")); start(fd);
   };
-  recorder.start(); $("talk").className = "rec"; $("talk").textContent = "正在听……松开结束";
+  recorder.start(); $("talk").className = "rec"; $("talk").textContent = "Listening… release to send";
 }
 function stopRec() { if (recorder && recorder.state === "recording") recorder.stop(); }
 $("talk").addEventListener("pointerdown", startRec);
@@ -124,7 +144,7 @@ $("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q"
 $("hand").addEventListener("change", (e) => { const fd = new FormData(); fd.append("enabled", e.target.checked); fetch("/api/find/hand", { method: "POST", body: fd }); });
 $("begin").addEventListener("click", async () => {
   new Audio().play().catch(() => {}); $("start").remove(); $("talk").focus();
-  if ($("hfree").checked) { try { await hfStart(); $("status").textContent = "我在听。说“帮我找水杯”试试。"; } catch { $("hfree").checked = false; } }
+  if ($("hfree").checked) { try { await hfStart(); $("status").textContent = "I'm listening. Try: “Find my cup.”"; } catch { $("hfree").checked = false; } }
 });
 $("hfree").addEventListener("change", async (e) => { if (e.target.checked) { try { await hfStart(); } catch { e.target.checked = false; } } else hfStop(); });
 
@@ -158,7 +178,7 @@ function hfFrame(buf) {
     hf.above = rms > thr ? hf.above + 1 : 0;
     if (hf.above * sec >= (playing ? 0.25 : 0.15)) {
       hf.speaking = true; hf.rec = [...hf.ring]; hf.below = 0; hf.started = performance.now();
-      player.pause(); $("status").className = ""; $("status").textContent = "我在听……";
+      player.pause(); $("status").className = ""; $("status").textContent = "Listening…";
     }
   } else {
     hf.rec.push(buf);
