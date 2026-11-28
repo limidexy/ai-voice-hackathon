@@ -5,70 +5,106 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>This One 展位口译</title>
 <style>
-:root{--bg:#0d1015;--card:#161a21;--line:#252b35;--text:#eef1f5;--dim:#8a93a2;--gold:#ffc400;--mint:#6aebb3;--blue:#7aa7ff;--red:#ff6b6b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif}
-header{display:flex;align-items:center;gap:14px;padding:14px 24px;border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:22px}h1 b{color:var(--gold)}.sub{color:var(--dim);font-size:14px}
-.chips{margin-left:auto;display:flex;gap:8px;align-items:center}.chip{font-size:12px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--dim)}
-.chip.ok{color:var(--mint);border-color:#2e5f4b}.chip.bad{color:var(--red);border-color:#6a2f2f}
-main{display:grid;grid-template-columns:1.6fr 1fr;gap:18px;padding:18px 24px}
-@media(max-width:1000px){main{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
-#video{width:100%;border-radius:12px;background:#000;display:block}
-.bar{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
-.inbox{font-size:18px}.inbox b{color:var(--gold)}
-.lang{margin-left:auto;font-size:14px;color:var(--dim)}.lang b{color:var(--text);font-size:16px}
-h3{margin:0 0 10px;font-size:14px;color:var(--dim);font-weight:500;letter-spacing:.04em}
-#rules{display:flex;flex-direction:column;gap:8px;min-height:44px}
-.rule{display:flex;justify-content:space-between;align-items:center;background:#11151b;border-radius:10px;padding:10px 12px;font-size:16px;animation:pop .4s}
-.rule .en{color:var(--dim);font-size:13px;margin-left:6px}.rule .r{color:var(--gold)}
-.empty{color:var(--dim);font-size:14px}
-#chat{display:flex;flex-direction:column;gap:10px;max-height:38vh;overflow:auto;margin-top:6px}
-.msg{padding:10px 12px;border-radius:12px;max-width:92%;font-size:16px;line-height:1.45;animation:pop .3s}
-.msg .meta{font-size:12px;color:var(--dim);margin-bottom:2px}
-.msg.zh{background:#1c2330;align-self:flex-start}.msg.en{background:#1d2a26;align-self:flex-start}
-.msg.ai{background:#2b2410;border:1px solid #5a4710;align-self:flex-end;font-size:18px}
-.msg.guard{background:#10283a;border:1px solid #1f5f86;align-self:flex-end;font-size:18px}
-.msg.err{background:#2a1515;color:#ffb3b3}
-.talk{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:14px}
-#mic{width:128px;height:128px;border-radius:50%;border:none;background:var(--gold);color:#1a1400;font-size:18px;font-weight:700;cursor:pointer;transition:.15s;user-select:none;-webkit-user-select:none;touch-action:none}
-#mic.rec{background:var(--red);color:#fff;transform:scale(1.08);box-shadow:0 0 0 14px rgba(255,107,107,.18)}
-#mic.busy{background:#3a4250;color:var(--dim)}
-#mic.auto{background:#1f3a30;color:var(--mint);box-shadow:0 0 0 calc(var(--lv,0) * 26px) rgba(106,235,179,.22)}
-#mic.auto.rec{background:var(--red);color:#fff}
-.hf{display:flex;align-items:center;gap:8px;font-size:15px;cursor:pointer}
-.hf input{width:18px;height:18px}
-.hint{color:var(--dim);font-size:13px;text-align:center}
-form{display:flex;gap:8px;width:100%}input{flex:1;background:#0d1015;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font-size:15px}
-button.s{background:#252b35;color:var(--text);border:none;border-radius:10px;padding:10px 14px;cursor:pointer}
-#start{position:fixed;inset:0;background:rgba(8,10,14,.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9;text-align:center}
-#start h1{font-size:44px}#start button{font-size:20px;padding:14px 44px;border-radius:99px;border:none;background:var(--gold);font-weight:700;cursor:pointer}
-.rule.fix{opacity:.55;font-size:14px}
+:root{--bg:#07090d;--panel:rgba(22,26,34,.72);--line:rgba(255,255,255,.08);--text:#f3f5f8;--dim:#8f98a8;
+--gold:#ffc400;--gold2:#ff9d00;--mint:#5cf0b4;--blue:#6ea8ff;--red:#ff5d6c;--r:18px}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;color:var(--text);font-family:-apple-system,"SF Pro Display","PingFang SC",sans-serif;overflow:hidden;
+background:radial-gradient(1200px 600px at 10% -10%,rgba(255,196,0,.10),transparent 60%),radial-gradient(900px 600px at 110% 110%,rgba(110,168,255,.12),transparent 60%),var(--bg)}
+header{display:flex;align-items:center;gap:16px;padding:14px 28px;height:68px}
+.logo{display:flex;align-items:center;gap:12px}
+.mark{width:38px;height:38px;border-radius:12px;background:conic-gradient(from 200deg,var(--gold),var(--gold2),#ff6b3d,var(--gold));display:grid;place-items:center;box-shadow:0 6px 24px rgba(255,180,0,.35)}
+.mark::after{content:"";width:14px;height:14px;border-radius:50%;background:#140f00;box-shadow:0 0 0 4px rgba(20,15,0,.25)}
+h1{margin:0;font-size:22px;letter-spacing:-.02em}h1 b{background:linear-gradient(90deg,var(--gold),var(--gold2));-webkit-background-clip:text;color:transparent}
+.sub{color:var(--dim);font-size:13px}
+.chips{margin-left:auto;display:flex;gap:8px;align-items:center}
+.chip{font-size:12px;padding:5px 11px;border-radius:99px;border:1px solid var(--line);color:var(--dim);background:rgba(255,255,255,.03);display:flex;align-items:center;gap:6px}
+.chip::before{content:"";width:7px;height:7px;border-radius:50%;background:#555}
+.chip.ok{color:#cdeee0}.chip.ok::before{background:var(--mint);box-shadow:0 0 8px var(--mint)}
+.chip.bad::before{background:var(--red)}
+button.s{background:rgba(255,255,255,.06);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer;font-size:13px}
+button.s:hover{background:rgba(255,255,255,.12)}
+main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(360px,1fr);gap:20px;padding:0 28px 22px;height:calc(100vh - 68px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.stage{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#000}
+#video{width:100%;height:100%;object-fit:contain;display:block}
+.ov{position:absolute;display:flex;gap:10px;align-items:center}
+.ov.tl{top:16px;left:16px}.ov.bl{bottom:16px;left:16px}.ov.br{bottom:16px;right:16px}.ov.tr{top:16px;right:16px}
+.glass{background:rgba(8,10,14,.62);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:14px;padding:10px 14px;font-size:15px}
+.live{font-size:12px;font-weight:700;letter-spacing:.12em;color:#fff;display:flex;align-items:center;gap:8px}
+.live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--red);animation:blink 1.4s infinite}
+.inbox{font-size:18px}.inbox small{display:block;font-size:11px;color:var(--dim);letter-spacing:.08em;margin-bottom:2px}
+.inbox b{color:var(--gold);font-size:22px}
+.lang small{display:block;font-size:11px;color:var(--dim);letter-spacing:.08em;margin-bottom:2px}.lang b{font-size:18px}
+.wave{display:none;align-items:flex-end;gap:4px;height:26px}
+body.speaking .wave{display:flex}
+.wave i{width:5px;border-radius:3px;background:linear-gradient(var(--gold),var(--gold2));animation:wv .9s ease-in-out infinite}
+.wave i:nth-child(2){animation-delay:.12s}.wave i:nth-child(3){animation-delay:.24s}.wave i:nth-child(4){animation-delay:.36s}.wave i:nth-child(5){animation-delay:.48s}
+.side{display:flex;flex-direction:column;padding:18px;gap:14px;min-height:0}
+h3{margin:0;font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.14em;display:flex;align-items:center;gap:8px}
+h3::after{content:"";flex:1;height:1px;background:var(--line)}
+#rules{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:24vh;overflow:auto}
+.rule{display:flex;flex-direction:column;gap:4px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px;animation:pop .4s}
+.rule .en{color:var(--dim);font-size:12px;margin-left:6px}.rule .r{color:var(--gold);font-size:14px;font-weight:600}
+.rule.fix{opacity:.55;font-size:13px}
 .rule.fresh{animation:flash 4s ease-out;opacity:1}
-@keyframes flash{0%,40%{background:#5a4710;box-shadow:0 0 0 2px var(--gold)}100%{background:#11151b;box-shadow:none}}
+.empty{grid-column:1/-1;color:var(--dim);font-size:13px;padding:10px;border:1px dashed var(--line);border-radius:12px;text-align:center}
+#chat{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding-right:4px}
+.msg{padding:10px 14px;border-radius:16px;max-width:88%;font-size:16px;line-height:1.45;animation:pop .3s;border:1px solid var(--line)}
+.msg .meta{font-size:11px;color:var(--dim);margin-bottom:3px;letter-spacing:.02em}
+.msg.zh{background:rgba(110,168,255,.10);align-self:flex-start;border-bottom-left-radius:6px}
+.msg.en{background:rgba(92,240,180,.08);align-self:flex-start;border-bottom-left-radius:6px}
+.msg.ai{background:linear-gradient(135deg,rgba(255,196,0,.18),rgba(255,157,0,.10));border-color:rgba(255,196,0,.35);align-self:flex-end;font-size:18px;border-bottom-right-radius:6px}
+.msg.guard{background:linear-gradient(135deg,rgba(110,168,255,.22),rgba(92,240,180,.12));border-color:rgba(110,168,255,.5);align-self:flex-end;font-size:18px;border-bottom-right-radius:6px;box-shadow:0 0 0 1px rgba(110,168,255,.2),0 8px 30px rgba(110,168,255,.15)}
+.msg.err{background:rgba(255,93,108,.12);color:#ffc2c8}
+.talk{display:grid;grid-template-columns:auto 1fr;gap:12px 16px;align-items:center;border-top:1px solid var(--line);padding-top:14px}
+#mic{grid-row:span 3;width:112px;height:112px;border-radius:50%;border:none;background:radial-gradient(circle at 35% 30%,#ffe27a,var(--gold) 45%,var(--gold2));color:#1a1100;font-size:15px;font-weight:800;cursor:pointer;transition:.15s;user-select:none;-webkit-user-select:none;touch-action:none;box-shadow:0 10px 30px rgba(255,180,0,.35)}
+#mic:hover{transform:translateY(-1px)}
+#mic.rec{background:radial-gradient(circle at 35% 30%,#ff9aa4,var(--red));color:#fff;transform:scale(1.06);box-shadow:0 0 0 14px rgba(255,93,108,.18),0 10px 30px rgba(255,93,108,.4)}
+#mic.busy{background:#2a303b;color:var(--dim);box-shadow:none}
+#mic.auto{background:radial-gradient(circle at 35% 30%,#9ff7d2,#2fbf86);color:#032317;box-shadow:0 0 0 calc(var(--lv,0) * 26px) rgba(92,240,180,.22),0 10px 30px rgba(47,191,134,.35)}
+#mic.auto.rec{background:radial-gradient(circle at 35% 30%,#ff9aa4,var(--red));color:#fff}
+.hf{display:flex;align-items:center;gap:8px;font-size:13px;color:#c9cfda;cursor:pointer}
+.hf input{width:16px;height:16px;accent-color:var(--gold)}
+.hint{display:none}
+form{grid-column:1/-1;display:flex;gap:8px}
+input#q{flex:1;background:rgba(0,0,0,.35);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:11px 14px;font-size:14px}
+input#q:focus{outline:2px solid rgba(255,196,0,.5)}
+#start{position:fixed;inset:0;background:radial-gradient(800px 500px at 50% 40%,rgba(255,196,0,.14),transparent 70%),rgba(5,7,10,.97);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9;text-align:center}
+#start h1{font-size:64px;letter-spacing:-.04em}#start .sub{font-size:17px}
+#start .mark{width:72px;height:72px;border-radius:22px}#start .mark::after{width:26px;height:26px}
+#start button{font-size:18px;padding:14px 48px;border-radius:99px;border:none;background:linear-gradient(90deg,var(--gold),var(--gold2));font-weight:800;cursor:pointer;color:#1a1100;box-shadow:0 10px 40px rgba(255,180,0,.35)}
 @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes flash{0%,40%{background:rgba(255,196,0,.28);box-shadow:0 0 0 2px var(--gold)}100%{background:rgba(255,255,255,.04);box-shadow:none}}
+@keyframes blink{50%{opacity:.25}}
+@keyframes wv{0%,100%{height:6px}50%{height:26px}}
+@media(max-width:1000px){body{overflow:auto}main{grid-template-columns:1fr;height:auto}.stage{min-height:50vh}}
 </style>
 </head>
 <body>
-<div id="start"><h1>This <b>One</b></h1><p class="sub">听得懂“这个”的现场口译 · An interpreter that sees what you mean</p><button id="go">开始 Start</button></div>
-<header><h1>This <b>One</b></h1><span class="sub">听得懂“这个”的现场口译</span>
-<div class="chips"><span id="c-cam" class="chip">Camera</span><span id="c-ai" class="chip">AI</span><span id="c-voice" class="chip">ElevenLabs</span><button class="s" id="reset">清空记忆</button></div></header>
+<div id="start"><div class="mark"></div><h1>This <b>One</b></h1><p class="sub">听得懂"这个"的现场口译 · A voice AI that sees what you mean</p><button id="go">开始 Start</button></div>
+<header>
+<div class="logo"><div class="mark"></div><div><h1>This <b>One</b></h1><div class="sub">听得懂"这个"的现场口译 · sees what you mean</div></div></div>
+<div class="chips"><span id="c-cam" class="chip">Camera</span><span id="c-ai" class="chip">GPT-5.5</span><span id="c-voice" class="chip">ElevenLabs</span><a class="s" href="/assist" style="text-decoration:none"><button class="s" type="button">找东西模式 →</button></a><button class="s" id="reset">清空记忆</button></div>
+</header>
 <main>
-<section class="card">
+<section class="card stage">
 <img id="video" src="/api/video" alt="camera">
-<div class="bar"><div class="inbox">选物框里 In the box：<b id="inbox">—</b></div><div class="lang">AI 说 Speaking：<b id="lang">English</b></div></div>
+<div class="ov tl glass live">LIVE · 选物框 = "这个"</div>
+<div class="ov tr glass"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><span style="font-size:13px;color:var(--dim)">AI</span></div>
+<div class="ov bl glass inbox"><small>IN THE BOX · 框里</small><b id="inbox">—</b></div>
+<div class="ov br glass lang"><small>AI SPEAKS · 输出语言</small><b id="lang">English</b></div>
 </section>
-<section class="card">
-<h3>记住的规则 · REMEMBERED</h3>
-<div id="rules"><div class="empty">还没有规则。把东西放进选物框，说“这个可以借走”。</div></div>
-<h3 style="margin-top:16px">对话 · CONVERSATION</h3>
+<section class="card side">
+<h3>MEMORY · 记住的规则</h3>
+<div id="rules"><div class="empty">还没有规则。把东西放进选物框，说"这个可以借走"。</div></div>
+<h3>CONVERSATION · 对话</h3>
 <div id="chat"></div>
 <div class="talk">
+<button id="mic">按住说话<br>Hold to talk</button>
 <label class="hf"><input type="checkbox" id="guard" checked> 主动提醒：拿起有规则的东西时 AI 自己开口</label>
 <label class="hf"><input type="checkbox" id="hf"> 免按键对话（框里有东西时才听）</label>
-<button id="mic">按住说话<br>Hold to talk</button>
-<div class="hint">按住按钮或空格键说话，按下时会锁定框里的物品；说话时会打断 AI</div>
-<form id="ask"><input id="q" placeholder="也可以打字：这个可以借走 / Can I take this one?"><button class="s">发送</button></form>
+<div class="hint"></div>
+<form id="ask"><input id="q" placeholder="打字也行：这个可以借走 / Can I take this one?"><button class="s">发送</button></form>
 </div>
 </section>
 </main>
@@ -82,7 +118,12 @@ function row(key, cls, html) {
 }
 
 function stopAudio() { player.pause(); }
-function play(url) { if (!url) return; stopAudio(); player = new Audio(url); player.play().catch(() => {}); }
+function play(url) {
+  if (!url) return; stopAudio(); player = new Audio(url);
+  player.onplaying = () => document.body.classList.add("speaking");
+  player.onended = player.onpause = () => document.body.classList.remove("speaking");
+  player.play().catch(() => {});
+}
 function esc(s) { return (s || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
 function bubble(cls, meta, text) {
   const d = document.createElement("div"); d.className = "msg " + cls;
