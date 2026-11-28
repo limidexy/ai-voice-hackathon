@@ -42,13 +42,15 @@ form{display:flex;gap:10px;margin-top:12px}input[type=text]{flex:1;background:#0
 <main>
 <section class="card"><img id="video" src="/api/video" alt="摄像头画面"></section>
 <section class="card">
-  <div id="status" role="status" aria-live="assertive">说"帮我找水瓶"开始</div>
+  <div id="status" role="status" aria-live="assertive">直接说"帮我找水杯"开始</div>
   <div id="target"></div>
   <div class="row">
     <button id="talk" aria-label="按住说出要找的东西">按住说话（空格）</button>
     <button id="stop" disabled aria-label="停止找东西">停止（Esc）</button>
   </div>
   <form id="ask"><input type="text" id="q" placeholder="或输入：帮我找水瓶" aria-label="要找的东西"><button id="go">开始找</button></form>
+  <label class="opt"><input type="checkbox" id="hfree" checked> 一直在听（直接说话，不用按键；它说话时你开口就会停下）</label>
+  <div id="meter" style="height:8px;border-radius:4px;background:#252b35;margin-top:8px;overflow:hidden"><div id="lvl" style="height:100%;width:0;background:var(--mint);transition:width .08s"></div></div>
   <label class="opt"><input type="checkbox" id="hand" checked> 引导手去拿（手往右一点……碰到了）</label>
   <div class="keys">键盘：按住空格说话 · 回车开始 · Esc 停止 · Tab 切换按钮</div>
   <div id="log"></div>
@@ -59,7 +61,7 @@ const $ = (id) => document.getElementById(id);
 let player = new Audio(), recorder = null, chunks = [], busy = false;
 function play(url) { player.pause(); if (!url) return; player = new Audio(url); player.play().catch(() => {}); }  // a new hint stops the old one
 function esc(s) { return (s || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
-const KIND = { start: "开始", appeared: "进入画面", moved: "位置变了", left_view: "离开画面", ambiguous: "有多个", hand: "引导手", update: "更新" };
+const KIND = { start: "开始", appeared: "进入画面", moved: "位置变了", left_view: "离开画面", ambiguous: "有多个", hand: "引导手", update: "更新", answer: "回答你", done: "找到啦", stopped: "已停止", you: "你说" };
 function show(e) {
   $("status").className = e.status || ""; $("status").textContent = e.reply;
   const d = document.createElement("div"); d.className = "ev " + (e.kind || "");
@@ -73,10 +75,11 @@ function setActive(on, target) {
 async function start(body) {
   busy = true; $("status").className = ""; $("status").textContent = "听到了，正在找……";
   try {
-    const r = await fetch("/api/find/start", { method: "POST", body });
+    const r = await fetch("/api/find/talk", { method: "POST", body });
     const raw = await r.text(); let e; try { e = JSON.parse(raw); } catch { throw new Error("服务器出错（" + r.status + "）"); }
-    if (!r.ok) throw new Error(e.detail || "请求失败");
-    show({ ...e, kind: "start" }); play(e.audio_url); setActive(true, e.target);
+    if (!r.ok) { if (r.status === 400) { $("status").textContent = "没听清，再说一次？"; busy = false; return; } throw new Error(e.detail || "请求失败"); }
+    if (e.text) show({ kind: "you", reply: "“" + e.text + "”" });
+    show({ ...e, kind: e.kind || "start" }); play(e.audio_url); setActive(!!e.active, e.target);
   } catch (err) { $("status").textContent = "出错：" + err.message; }
   busy = false;
 }
@@ -87,8 +90,9 @@ async function stopFind() {
 const es = new EventSource("/api/events");
 es.onmessage = (m) => {
   const e = JSON.parse(m.data);
-  if (e.type !== "find" || e.kind === "start") return;
-  show(e); if (!recorder) play(e.audio_url);
+  if (e.type !== "find" || e.kind === "start" || e.kind === "answer") return;
+  show(e); if (!recorder && !hf.speaking) play(e.audio_url);
+  if (e.kind === "done") setActive(false);
 };
 async function startRec() {
   if (busy || recorder) return;
@@ -118,7 +122,69 @@ document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target.t
 $("stop").addEventListener("click", stopFind);
 $("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (!q) return; const fd = new FormData(); fd.append("question", q); start(fd); });
 $("hand").addEventListener("change", (e) => { const fd = new FormData(); fd.append("enabled", e.target.checked); fetch("/api/find/hand", { method: "POST", body: fd }); });
-$("begin").addEventListener("click", () => { new Audio().play().catch(() => {}); $("start").remove(); $("talk").focus(); });
+$("begin").addEventListener("click", async () => {
+  new Audio().play().catch(() => {}); $("start").remove(); $("talk").focus();
+  if ($("hfree").checked) { try { await hfStart(); $("status").textContent = "我在听。说“帮我找水杯”试试。"; } catch { $("hfree").checked = false; } }
+});
+$("hfree").addEventListener("change", async (e) => { if (e.target.checked) { try { await hfStart(); } catch { e.target.checked = false; } } else hfStop(); });
+
+// ---------- Always listening: voice activity detection, pre-roll, barge-in ----------
+const hf = { on: false, ctx: null, proc: null, stream: null, ring: [], rec: null, speaking: false, above: 0, below: 0, noise: 0.008, started: 0 };
+async function hfStart() {
+  if (hf.on) return;
+  hf.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  hf.ctx = new AudioContext();
+  const src = hf.ctx.createMediaStreamSource(hf.stream);
+  hf.proc = hf.ctx.createScriptProcessor(2048, 1, 1);
+  src.connect(hf.proc); hf.proc.connect(hf.ctx.destination);
+  hf.proc.onaudioprocess = (e) => hfFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
+  hf.on = true;
+}
+function hfStop() { hf.on = false; hf.speaking = false; try { hf.proc.disconnect(); hf.ctx.close(); hf.stream.getTracks().forEach((t) => t.stop()); } catch {} $("lvl").style.width = "0"; }
+function hfFrame(buf) {
+  if (!hf.on) return;
+  let sum = 0; for (const x of buf) sum += x * x;
+  const rms = Math.sqrt(sum / buf.length), sec = buf.length / hf.ctx.sampleRate;
+  const playing = !player.paused && !player.ended;
+  if (!hf.speaking) {
+    hf.ring.push(buf); while (hf.ring.length * sec > 0.45) hf.ring.shift();
+    if (!playing && !busy && rms < hf.noise * 2.5) hf.noise = hf.noise * 0.97 + rms * 0.03;
+  }
+  const thr = Math.max(hf.noise * 3.2, 0.012) * (playing ? 2.4 : 1);   // louder needed to interrupt the AI
+  $("lvl").style.width = Math.min(100, rms / (thr * 2) * 100) + "%";
+  $("lvl").style.background = hf.speaking ? "var(--red)" : "var(--mint)";
+  if (busy || recorder) return;
+  if (!hf.speaking) {
+    hf.above = rms > thr ? hf.above + 1 : 0;
+    if (hf.above * sec >= (playing ? 0.25 : 0.15)) {
+      hf.speaking = true; hf.rec = [...hf.ring]; hf.below = 0; hf.started = performance.now();
+      player.pause(); $("status").className = ""; $("status").textContent = "我在听……";
+    }
+  } else {
+    hf.rec.push(buf);
+    hf.below = rms < thr * 0.75 ? hf.below + 1 : 0;
+    const dur = (performance.now() - hf.started) / 1000;
+    if (hf.below * sec >= 0.8 || dur > 12) {
+      hf.speaking = false;
+      if (dur - hf.below * sec < 0.35) return;
+      const fd = new FormData(); fd.append("audio", toWav(hf.rec, hf.ctx.sampleRate), "speech.wav"); start(fd);
+    }
+  }
+}
+function toWav(chunks, rate) {
+  const target = 16000, ratio = rate / target;
+  const total = chunks.reduce((n, c) => n + c.length, 0), all = new Float32Array(total);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const n = Math.floor(total / ratio), pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, all[Math.floor(i * ratio)])); pcm[i] = v * 0x7fff; }
+  const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
+  const w = (off, str) => [...str].forEach((ch, i) => dv.setUint8(off + i, ch.charCodeAt(0)));
+  w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, target, true); dv.setUint32(28, target * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  w(36, "data"); dv.setUint32(40, pcm.length * 2, true); new Int16Array(buf, 44).set(pcm);
+  return new Blob([buf], { type: "audio/wav" });
+}
 fetch("/api/find/state").then((r) => r.json()).then((s) => { if (s.active) setActive(true, s.target); });
 </script>
 </body>

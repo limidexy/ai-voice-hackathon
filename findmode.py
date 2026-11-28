@@ -150,6 +150,8 @@ class FindSession:
         self.vision_time = 0.0
         self.last_vision_call = 0.0
         self.miss_count = 0
+        self.last_announce = 0.0
+        self.touch_count = 0
         self.lock = threading.Lock()
 
     # ---------- speech ----------
@@ -168,13 +170,15 @@ class FindSession:
     def _announce(self, result: dict, kind: str) -> dict:
         event = {"type": "find", "kind": kind, **{k: result.get(k) for k in ("target", "status", "direction", "reply", "reply_lang")}}
         event["audio_url"] = self._audio(result["reply"])
+        if kind not in ("hand", "done"):
+            self.last_announce = time.monotonic()
         self.events.publish(dict(event))
         print(f"[找物/{kind}] {result['reply']}", flush=True)
         return event
 
     def warm_up(self) -> None:
         for text in ("手往左一点。", "手往右一点。", "往上一点。", "往下一点。", "碰到了，就在你手边。",
-                     "Move your hand left.", "Move your hand right.", "A bit higher.", "A bit lower.", "You've got it!"):
+                     "Move your hand left.", "Move your hand right.", "A bit higher.", "A bit lower.", "That's it, it's in your hand. Found it!"):
             threading.Thread(target=self._audio, args=(text,), daemon=True).start()
 
     # ---------- control ----------
@@ -196,6 +200,20 @@ class FindSession:
         self.spoken_key = (result.get("status"), result.get("direction"))
         self._highlight(result)
         return self._announce(result, "start")
+
+    def follow_up(self, text: str) -> dict:
+        """User talks during a search: refine ("the blue one"), ask ("how far?"), or check."""
+        _, dets, jpeg = self.vision.snapshot()
+        question = f"用户一开始要找：{self.question}。现在接着说：{text}。请直接回应这句话。"
+        seen = vision_find(question, dets, jpeg)
+        if re.search(r"蓝|红|绿|黑|白|透明|盖|大的|小的|左边那|右边那|blue|red|green|black|white|lid|bigger|smaller", text):
+            self.question = f"{self.question}（{text}）"  # remember the description for later checks
+        result = seen or find_object(self.question, dets)
+        if result.get("status") == "found":
+            self.vision_result, self.vision_time = result, time.monotonic()
+        self.active = True
+        self.state = result
+        return self._announce(result, "answer")
 
     def stop(self) -> None:
         self.active = False
@@ -243,7 +261,9 @@ class FindSession:
             else:
                 self.cand_count = self.cand_count + 1 if key == self.candidate else 1
                 self.candidate = key
-                if self.cand_count >= 2:  # stable for two evaluations (~1.5 s) before speaking
+                hand_busy = time.monotonic() - self.last_hand < 4 and key[0] == "found"
+                gap_ok = time.monotonic() - self.last_announce > 5 or key[0] != self.spoken_key[0]
+                if self.cand_count >= 2 and gap_ok and not hand_busy:  # stable ~1.5 s, not chatty
                     previous = self.spoken_key[0] if self.spoken_key else None
                     self.spoken_key, self.candidate, self.cand_count = key, None, 0
                     if key[0] == "found":
@@ -285,6 +305,12 @@ class FindSession:
         now = time.monotonic()
         self.hand_count = self.hand_count + 1 if key == self.hand_cand else 1
         self.hand_cand = key
-        if key != self.hand_key and self.hand_count >= 1 and now - self.last_hand > 1.6:
+        if key == "touch":
+            if self.hand_count >= 2:  # confirmed on two evaluations: done
+                self.active = False
+                done = "碰到了，就在你手里。找到啦！" if zh else "That's it, it's in your hand. Found it!"
+                self._announce({**result, "reply": done}, "done")
+            return
+        if key != self.hand_key and now - self.last_hand > 1.6:
             self.hand_key, self.last_hand = key, now
             self._announce({**result, "reply": text}, "hand")

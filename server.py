@@ -438,6 +438,39 @@ def find_start(audio: UploadFile | None = File(None), question: str | None = For
     return {"question": question, **finder.start(question)}
 
 
+@app.post("/api/find/talk")
+def find_talk(audio: UploadFile | None = File(None), text: str | None = Form(None)) -> dict:
+    """Free conversation while searching: new target, follow-up, or stop."""
+    from findmode import parse_target
+
+    if audio is not None:
+        try:
+            text = ai_services.transcribe(audio.file.read(), audio.filename or "speech.webm", language=None)
+        except RuntimeError as error:
+            raise HTTPException(400, str(error))
+    text = (text or "").strip()
+    junk = {"", "谢谢", "谢谢观看", "谢谢大家", "字幕", "thank you", "thanks for watching", "you", "bye", "嗯", "啊"}
+    if text.strip(" .,!?。，！？…").lower() in junk:
+        raise HTTPException(400, "没有听清")
+    zh = bool(re.search(r"[\u4e00-\u9fff]", text))
+    target = parse_target(text)
+    current = (finder.state or {}).get("target")
+    if target and target != current:  # "算了，帮我找手机" = switch target, not stop
+        guard.hush(3600)
+        finder.warm_up()
+        return {"text": text, **finder.start(text), "active": True}
+    if re.search(r"^(停|停止|停下|不用了|不用找了|算了吧?|好了|拿到了|\bstop\b|never ?mind|got it)", text.lower()):
+        finder.stop()
+        reply = "好的，不找了。需要时再叫我。" if zh else "Okay, stopping. Call me when you need me."
+        path, _ = ai_services.speak_to_file(reply)
+        return {"text": text, "kind": "stopped", "reply": reply, "audio_url": events.add_audio(path), "active": False}
+    if not finder.active:
+        guard.hush(3600)
+        finder.warm_up()
+        return {"text": text, **finder.start(text), "active": True}
+    return {"text": text, **finder.follow_up(text), "active": True}
+
+
 @app.post("/api/find/stop")
 def find_stop() -> dict:
     finder.stop()
