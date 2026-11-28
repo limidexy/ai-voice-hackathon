@@ -67,7 +67,8 @@ MEASURE_WORDS = {
 
 # Open-vocabulary booth items (YOLO-World). English prompt -> Chinese name.
 WORLD_VOCAB = {
-    "computer mouse": "鼠标", "keyboard": "键盘", "soda can": "易拉罐", "water bottle": "水瓶",
+    "computer mouse": "鼠标", "mouse": "鼠标", "wireless mouse": "鼠标", "keyboard": "键盘",
+    "eyeglasses": "眼镜", "glasses": "眼镜", "soda can": "易拉罐", "water bottle": "水瓶",
     "cup": "杯子", "mobile phone": "手机", "laptop": "笔记本电脑", "book": "书", "notebook": "笔记本",
     "pen": "笔", "headphones": "耳机", "charger": "充电器", "sticker": "贴纸", "badge": "徽章",
     "tote bag": "帆布袋", "sunglasses": "墨镜", "snack bag": "零食", "scissors": "剪刀", "person": "人",

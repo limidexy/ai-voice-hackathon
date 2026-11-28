@@ -80,6 +80,8 @@ function renderState(s) {
   $("rules").innerHTML = s.rules.length ? s.rules.map((r) =>
     `<div class="rule"><span>${esc(r.item)}<span class="en">${esc(r.item_en)}</span></span><span class="r">${esc(r.rule)}</span></div>`).join("")
     : '<div class="empty">还没有规则。把东西放进选物框，说“这个可以借走”。</div>';
+  if (s.aliases && s.aliases.length) $("rules").innerHTML += s.aliases.map((a) =>
+    `<div class="rule" style="opacity:.8"><span>被纠正 <span class="en">${esc(a.seen)} →</span></span><span class="r">${esc(a.called)}</span></div>`).join("");
 }
 async function poll() {
   try {

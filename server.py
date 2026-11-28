@@ -125,10 +125,11 @@ class Vision:
             if d.name == "人":
                 continue
             x1, y1, x2, y2 = d.bounds
-            lit = hl is not None and d.name == hl[0]
+            shown = booth.display(d.name)
+            lit = hl is not None and shown == hl[0]
             color = (255, 196, 0) if lit else (106, 235, 179)
             draw.rectangle((x1, y1, x2, y2), outline=color, width=8 if lit else 3)
-            label = f"{d.name} {EN_NAMES.get(d.name, '')}".strip()
+            label = f"{shown} {EN_NAMES.get(shown, '')}".strip()
             tw = draw.textlength(label, font=font)
             draw.rectangle((x1, max(0, y1 - 28), x1 + tw + 10, max(28, y1)), fill=color)
             draw.text((x1 + 5, max(0, y1 - 27)), label, fill=(15, 15, 15), font=font)
@@ -137,6 +138,14 @@ class Vision:
         if ok:
             with self.lock:
                 self.jpeg = buffer.tobytes()
+
+    def raw_jpeg(self) -> bytes | None:
+        with self.lock:
+            frame = self.frame
+        if frame is None:
+            return None
+        ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        return buffer.tobytes() if ok else None
 
     def center_items(self) -> list[str]:
         with self.lock:
@@ -414,6 +423,14 @@ def ask(audio: UploadFile | None = File(None), question: str | None = Form(None)
     events.publish(dict(result))
     print(f"[问答] {question} → {reply}（{result['seconds']}秒）", flush=True)
     return result
+
+
+@app.get("/api/raw.jpg")
+def raw_jpg():
+    jpeg = vision.raw_jpeg()
+    if not jpeg:
+        raise HTTPException(503, "摄像头还没准备好")
+    return StreamingResponse(iter([jpeg]), media_type="image/jpeg")
 
 
 @app.post("/api/watch")
