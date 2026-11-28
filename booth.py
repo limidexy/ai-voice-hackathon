@@ -1,0 +1,168 @@
+"""Booth interpreter: resolves "this one" with the camera, remembers item rules,
+and speaks in the listener's language with a fitting tone."""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+
+import ai_services
+
+EN_NAMES = {
+    "鼠标": "mouse", "键盘": "keyboard", "手机": "phone", "笔记本电脑": "laptop", "杯子": "cup",
+    "瓶子": "bottle", "书": "book", "剪刀": "scissors", "遥控器": "remote", "背包": "backpack",
+    "雨伞": "umbrella", "时钟": "clock", "花瓶": "vase", "泰迪熊玩偶": "teddy bear", "椅子": "chair",
+}
+
+BOOTH_PROMPT = """你是展位上的现场口译员。展位主人说中文，访客说英文。
+你会收到 JSON：说话内容、说话语言、说话那一刻"中央选物框"里的物品、已记住的物品规则、最近对话、当前输出语言。
+"这个/this/this one/that" 指的是选物框里的物品。物品换位置后，仍按物品名对应已记住的规则。
+
+判断这句话属于哪一类，只输出一个 JSON 对象：
+{"action": "set_rule" | "answer" | "clarify" | "switch_language" | "chat",
+ "item": "中文物品名或空字符串",
+ "rule": "set_rule 时用简短中文写规则，比如“可以借走”“只能在展位使用”，否则空",
+ "reply": "要说出口的话",
+ "reply_lang": "en 或 zh",
+ "tone": "warm | clear | apologetic | neutral"}
+
+规则：
+1. 主人用中文设定规则（"这个可以借走"）→ set_rule，用当前输出语言（默认英文）热情自然地转告访客，提到物品名，比如 "You can borrow the mouse!"。如果规则已有多条，可以一起概括。
+2. 访客问能不能拿/借/这是什么 → answer，先说物品名再说规则，简短明确，用当前输出语言。比如 "That's the keyboard. It's for use at the booth."；没记过规则就说还不确定，需要问主人。
+3. 选物框里有两件以上物品且没法确定指哪件 → clarify，用说话人自己的语言反问，比如中文"你指鼠标还是键盘？"/英文 "Do you mean the mouse or the keyboard?"。
+4. 选物框里没有物品，却说"这个" → clarify，请对方把东西放到镜头中间。
+5. 要求换语言（"等一下，用中文说"、"in English please"）→ switch_language，reply_lang 换成要求的语言，把你上一句 AI 回复的意思用新语言自然地重说一遍（不要加“你说的是……吧”这类反问）。之后的回答都用这个语言，直到再次被要求切换。
+选物框里的物品已经由系统确定为一件，直接针对它回答，不要反问。
+6. 如果说话人是在回答你之前的反问（比如"鼠标"），按上下文完成原来的动作。
+7. 回答最多两句，口语化，不要解释你是 AI。"""
+
+
+class Booth:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.rules: dict[str, str] = {}
+        self.history: list[dict] = []
+        self.output_lang = "en"
+        self.pending: dict | None = None  # last clarify context
+
+    def state(self) -> dict:
+        with self.lock:
+            return {
+                "rules": [{"item": k, "item_en": EN_NAMES.get(k, ""), "rule": v} for k, v in self.rules.items()],
+                "output_lang": self.output_lang,
+            }
+
+    def reset(self) -> None:
+        with self.lock:
+            self.rules.clear()
+            self.history.clear()
+            self.output_lang = "en"
+
+    def handle(self, text: str, center_items: list[str]) -> dict:
+        speaker_lang = "zh" if re.search(r"[\u4e00-\u9fff]", text) else "en"
+        lowered = text.lower()
+        named = [zh for zh, en in EN_NAMES.items() if zh in text or re.search(rf"\b{en}\b", lowered)]
+        wants_language = bool(re.search(r"中文|英文|英语|chinese|english", lowered)) and len(text) <= 30
+        heard = text
+        if self.pending and named and len(text) <= 16 and not wants_language:
+            # The speaker is answering "mouse or keyboard?": finish the original request.
+            text, speaker_lang, center_items = self.pending["text"], self.pending["lang"], [named[0]]
+            self.pending = None
+        elif named and not wants_language:
+            center_items = [named[0]]
+        if not wants_language and len(center_items) != 1:
+            return self._clarify(heard, text, speaker_lang, center_items)
+        self.pending = None
+        with self.lock:
+            payload = {
+                "说话内容": text, "说话语言": speaker_lang,
+                "选物框里的物品": [f"{n}（{EN_NAMES.get(n, n)}）" for n in center_items],
+                "已记住的规则": self.rules, "最近对话": self.history[-8:],
+                "当前输出语言": self.output_lang,
+            }
+        result = self._ask_model(payload) if ai_services.openai_key() else None
+        if result is None:
+            result = self._fallback(text, speaker_lang, center_items)
+
+        with self.lock:
+            item = (result.get("item") or "").strip()
+            if result.get("action") == "set_rule" and item and result.get("rule"):
+                self.rules[item] = result["rule"].strip()
+            if result.get("action") == "switch_language" and result.get("reply_lang") in ("en", "zh"):
+                self.output_lang = result["reply_lang"]
+            self.history.append({"speaker": speaker_lang, "said": text, "center": center_items})
+            self.history.append({"speaker": "AI", "said": result.get("reply", "")})
+            self.history = self.history[-16:]
+        result["speaker_lang"] = "zh" if re.search(r"[\u4e00-\u9fff]", heard) else "en"
+        result["center_items"] = center_items
+        return result
+
+    def _clarify(self, heard: str, text: str, lang: str, items: list[str]) -> dict:
+        if not items:
+            reply = "请把东西放到镜头中间的框里。" if lang == "zh" else "Could you hold it up in the middle of the frame?"
+        elif lang == "zh":
+            reply = f"你指{'还是'.join(items[:3])}？"
+        else:
+            reply = "Do you mean the " + " or the ".join(EN_NAMES.get(i, i) for i in items[:3]) + "?"
+        if items:
+            self.pending = {"text": text, "lang": lang}
+        with self.lock:
+            self.history.append({"speaker": lang, "said": heard, "center": items})
+            self.history.append({"speaker": "AI", "said": reply})
+        return {"action": "clarify", "item": "", "reply": reply, "reply_lang": lang, "tone": "neutral",
+                "speaker_lang": "zh" if re.search(r"[\u4e00-\u9fff]", heard) else "en", "center_items": items}
+
+    def _ask_model(self, payload: dict) -> dict | None:
+        from openai import OpenAI
+        import os
+
+        try:
+            client = OpenAI(api_key=ai_services.openai_key(), timeout=15, max_retries=0)
+            response = client.responses.create(
+                model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+                instructions=BOOTH_PROMPT,
+                input="JSON input:\n" + json.dumps(payload, ensure_ascii=False),
+                text={"format": {"type": "json_object"}},
+                max_output_tokens=200,
+                store=False,
+            )
+            data = json.loads(response.output_text)
+            if not data.get("reply"):
+                return None
+            return data
+        except Exception as error:
+            print(f"口译大模型失败：{type(error).__name__} {str(error)[:120]}", flush=True)
+            return None
+
+    def _fallback(self, text: str, lang: str, items: list[str]) -> dict:
+        if len(items) != 1:
+            ask = "请把东西放到镜头中间。" if not items else f"你指{'还是'.join(items)}？"
+            if lang == "en":
+                ask = "Please put the item in the middle." if not items else \
+                    "Do you mean the " + " or the ".join(EN_NAMES.get(i, i) for i in items) + "?"
+            return {"action": "clarify", "item": "", "reply": ask, "reply_lang": lang, "tone": "neutral"}
+        item = items[0]
+        if lang == "zh" and ("借" in text or "只能" in text or "不能" in text):
+            rule = "可以借走" if "借走" in text and "不" not in text else "只能在展位使用"
+            self.rules[item] = rule
+            en = EN_NAMES.get(item, item)
+            reply = f"You can borrow the {en}!" if rule == "可以借走" else f"The {en} stays at the booth."
+            return {"action": "set_rule", "item": item, "rule": rule, "reply": reply, "reply_lang": "en", "tone": "warm"}
+        rule = self.rules.get(item)
+        en = EN_NAMES.get(item, item)
+        if not rule:
+            reply = f"That's the {en}. I'm not sure yet, let me ask the owner."
+        elif rule == "可以借走":
+            reply = f"That's the {en}. You can borrow it."
+        else:
+            reply = f"That's the {en}. It's for use at the booth."
+        return {"action": "answer", "item": item, "reply": reply, "reply_lang": "en", "tone": "clear"}
+
+
+TONES = {
+    "warm": "Speak warmly and naturally, friendly and upbeat, like a helpful booth host.",
+    "clear": "Speak briefly and clearly, polite and confident.",
+    "apologetic": "Speak gently and politely.",
+    "neutral": "Speak naturally and clearly.",
+}

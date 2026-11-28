@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from PIL import Image, ImageDraw
 
 import ai_services
+from booth import Booth, EN_NAMES, TONES
 from camera_preview import _chinese_font
 from scene_description import POSITIONS, Detection, detect_objects, open_camera, read_frame, scene_sentence
 
@@ -35,6 +36,7 @@ ALERT_CLASSES = {
     "人", "狗", "猫", "自行车", "汽车", "摩托车", "椅子", "手机", "杯子", "瓶子",
     "背包", "笔记本电脑", "刀", "剪刀", "行李箱", "餐桌", "沙发",
 }
+CENTER = (0.30, 0.15, 0.70, 0.92)  # x1, y1, x2, y2 of the item-picking box
 DANGER_CLASSES = {"刀", "剪刀", "汽车", "自行车", "摩托车"}
 
 
@@ -45,6 +47,7 @@ def det_to_dict(d: Detection, width: int, height: int) -> dict:
         "size": d.size, "confidence": round(d.confidence, 2),
         "area": round((x2 - x1) * (y2 - y1) / (width * height), 3),
         "box": [round(x1 / width, 3), round(y1 / height, 3), round(x2 / width, 3), round(y2 / height, 3)],
+        "in_center": CENTER[0] <= (x1 + x2) / 2 / width <= CENTER[2] and CENTER[1] <= (y1 + y2) / 2 / height <= CENTER[3],
     }
 
 
@@ -60,6 +63,7 @@ class Vision:
         self.jpeg: bytes | None = None
         self.error: str | None = None
         self.on_detections = None  # callback(list[dict])
+        self.highlight: tuple[str, float] | None = None  # (item name, until monotonic)
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
@@ -107,11 +111,24 @@ class Vision:
         image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
         draw = ImageDraw.Draw(image)
         font = _chinese_font(22)
+        w, h = image.size
+        cx1, cy1, cx2, cy2 = CENTER[0] * w, CENTER[1] * h, CENTER[2] * w, CENTER[3] * h
+        for i in range(int(cx1), int(cx2), 24):
+            draw.line((i, cy1, min(i + 12, cx2), cy1), fill=(255, 214, 102), width=3)
+            draw.line((i, cy2, min(i + 12, cx2), cy2), fill=(255, 214, 102), width=3)
+        for j in range(int(cy1), int(cy2), 24):
+            draw.line((cx1, j, cx1, min(j + 12, cy2)), fill=(255, 214, 102), width=3)
+            draw.line((cx2, j, cx2, min(j + 12, cy2)), fill=(255, 214, 102), width=3)
+        draw.text((cx1 + 6, cy1 + 4), "选物框 · this one", fill=(255, 214, 102), font=font)
+        hl = self.highlight if self.highlight and self.highlight[1] > time.monotonic() else None
         for d in detections:
+            if d.name == "人":
+                continue
             x1, y1, x2, y2 = d.bounds
-            color = (255, 90, 90) if d.name == "人" else (106, 235, 179)
-            draw.rectangle((x1, y1, x2, y2), outline=color, width=3)
-            label = f"{d.name} {POSITIONS[d.position]} {d.size}"
+            lit = hl is not None and d.name == hl[0]
+            color = (255, 196, 0) if lit else (106, 235, 179)
+            draw.rectangle((x1, y1, x2, y2), outline=color, width=8 if lit else 3)
+            label = f"{d.name} {EN_NAMES.get(d.name, '')}".strip()
             tw = draw.textlength(label, font=font)
             draw.rectangle((x1, max(0, y1 - 28), x1 + tw + 10, max(28, y1)), fill=color)
             draw.text((x1 + 5, max(0, y1 - 27)), label, fill=(15, 15, 15), font=font)
@@ -120,6 +137,15 @@ class Vision:
         if ok:
             with self.lock:
                 self.jpeg = buffer.tobytes()
+
+    def center_items(self) -> list[str]:
+        with self.lock:
+            dets = [d for d in self.det_dicts if d["in_center"] and d["name"] != "人"]
+        names: list[str] = []
+        for d in sorted(dets, key=lambda d: -d["area"]):
+            if d["name"] not in names:
+                names.append(d["name"])
+        return names
 
     def snapshot(self) -> tuple[str, list[dict], bytes | None]:
         with self.lock:
@@ -160,7 +186,7 @@ class Watcher:
 
     def __init__(self, events: Events) -> None:
         self.events = events
-        self.enabled = os.getenv("WATCH", "1") == "1"
+        self.enabled = os.getenv("WATCH", "0") == "1"
         self.seen: dict[str, int] = {}
         self.absent: dict[str, int] = {}
         self.announced: set[str] = set()
@@ -252,6 +278,8 @@ class Watcher:
 
 
 events = Events()
+booth = Booth()
+marks: dict[str, tuple[list[str], float]] = {}
 watcher = Watcher(events)
 vision = Vision()
 vision.on_detections = watcher.update
@@ -279,7 +307,58 @@ async def _startup() -> None:
 
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
+    return (ROOT / "static" / "booth.html").read_text(encoding="utf-8")
+
+
+@app.get("/assist", response_class=HTMLResponse)
+def assist_page() -> str:
     return (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+
+
+@app.post("/api/mark")
+def mark() -> dict:
+    """Called when the speaker presses talk: remember what was in the box at that moment."""
+    items = vision.center_items()
+    marks["last"] = (items, time.monotonic())
+    return {"center_items": items}
+
+
+@app.get("/api/booth/state")
+def booth_state() -> dict:
+    return {**booth.state(), "center_items": vision.center_items()}
+
+
+@app.post("/api/booth/reset")
+def booth_reset() -> dict:
+    booth.reset()
+    return booth.state()
+
+
+@app.post("/api/booth/ask")
+def booth_ask(audio: UploadFile | None = File(None), text: str | None = Form(None)) -> dict:
+    started = time.monotonic()
+    if audio is not None:
+        try:
+            text = ai_services.transcribe(audio.file.read(), audio.filename or "speech.webm", language=None)
+        except RuntimeError as error:
+            raise HTTPException(400, str(error))
+    text = (text or "").strip()
+    if not text:
+        raise HTTPException(400, "没有听清，请再说一次。")
+    mark_items, mark_time = marks.pop("last", ([], 0.0))
+    items = mark_items if time.monotonic() - mark_time < 30 else vision.center_items()
+    result = booth.handle(text, items)
+    item = (result.get("item") or "").strip()
+    if item:
+        vision.highlight = (item, time.monotonic() + 5)
+    try:
+        path, engine = ai_services.speak_to_file(result["reply"], TONES.get(result.get("tone"), TONES["neutral"]))
+        result.update(audio_url=events.add_audio(path), engine=engine)
+    except RuntimeError as error:
+        result["error"] = str(error)
+    result.update(type="booth", text=text, seconds=round(time.monotonic() - started, 1), **booth.state())
+    print(f"[口译] {text} | 框内{items} → {result.get('action')} {result['reply']}（{result['seconds']}秒）", flush=True)
+    return result
 
 
 @app.get("/api/health")

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>This One 展位口译</title>
+<style>
+:root{--bg:#0d1015;--card:#161a21;--line:#252b35;--text:#eef1f5;--dim:#8a93a2;--gold:#ffc400;--mint:#6aebb3;--blue:#7aa7ff;--red:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:14px 24px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:22px}h1 b{color:var(--gold)}.sub{color:var(--dim);font-size:14px}
+.chips{margin-left:auto;display:flex;gap:8px;align-items:center}.chip{font-size:12px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--dim)}
+.chip.ok{color:var(--mint);border-color:#2e5f4b}.chip.bad{color:var(--red);border-color:#6a2f2f}
+main{display:grid;grid-template-columns:1.6fr 1fr;gap:18px;padding:18px 24px}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+#video{width:100%;border-radius:12px;background:#000;display:block}
+.bar{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.inbox{font-size:18px}.inbox b{color:var(--gold)}
+.lang{margin-left:auto;font-size:14px;color:var(--dim)}.lang b{color:var(--text);font-size:16px}
+h3{margin:0 0 10px;font-size:14px;color:var(--dim);font-weight:500;letter-spacing:.04em}
+#rules{display:flex;flex-direction:column;gap:8px;min-height:44px}
+.rule{display:flex;justify-content:space-between;align-items:center;background:#11151b;border-radius:10px;padding:10px 12px;font-size:16px;animation:pop .4s}
+.rule .en{color:var(--dim);font-size:13px;margin-left:6px}.rule .r{color:var(--gold)}
+.empty{color:var(--dim);font-size:14px}
+#chat{display:flex;flex-direction:column;gap:10px;max-height:38vh;overflow:auto;margin-top:6px}
+.msg{padding:10px 12px;border-radius:12px;max-width:92%;font-size:16px;line-height:1.45;animation:pop .3s}
+.msg .meta{font-size:12px;color:var(--dim);margin-bottom:2px}
+.msg.zh{background:#1c2330;align-self:flex-start}.msg.en{background:#1d2a26;align-self:flex-start}
+.msg.ai{background:#2b2410;border:1px solid #5a4710;align-self:flex-end;font-size:18px}
+.msg.err{background:#2a1515;color:#ffb3b3}
+.talk{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:14px}
+#mic{width:128px;height:128px;border-radius:50%;border:none;background:var(--gold);color:#1a1400;font-size:18px;font-weight:700;cursor:pointer;transition:.15s;user-select:none;-webkit-user-select:none;touch-action:none}
+#mic.rec{background:var(--red);color:#fff;transform:scale(1.08);box-shadow:0 0 0 14px rgba(255,107,107,.18)}
+#mic.busy{background:#3a4250;color:var(--dim)}
+.hint{color:var(--dim);font-size:13px;text-align:center}
+form{display:flex;gap:8px;width:100%}input{flex:1;background:#0d1015;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font-size:15px}
+button.s{background:#252b35;color:var(--text);border:none;border-radius:10px;padding:10px 14px;cursor:pointer}
+#start{position:fixed;inset:0;background:rgba(8,10,14,.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9;text-align:center}
+#start h1{font-size:44px}#start button{font-size:20px;padding:14px 44px;border-radius:99px;border:none;background:var(--gold);font-weight:700;cursor:pointer}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<div id="start"><h1>This <b>One</b></h1><p class="sub">听得懂“这个”的现场口译 · An interpreter that sees what you mean</p><button id="go">开始 Start</button></div>
+<header><h1>This <b>One</b></h1><span class="sub">听得懂“这个”的现场口译</span>
+<div class="chips"><span id="c-cam" class="chip">Camera</span><span id="c-ai" class="chip">AI</span><span id="c-voice" class="chip">ElevenLabs</span><button class="s" id="reset">清空记忆</button></div></header>
+<main>
+<section class="card">
+<img id="video" src="/api/video" alt="camera">
+<div class="bar"><div class="inbox">选物框里 In the box：<b id="inbox">—</b></div><div class="lang">AI 说 Speaking：<b id="lang">English</b></div></div>
+</section>
+<section class="card">
+<h3>记住的规则 · REMEMBERED</h3>
+<div id="rules"><div class="empty">还没有规则。把东西放进选物框，说“这个可以借走”。</div></div>
+<h3 style="margin-top:16px">对话 · CONVERSATION</h3>
+<div id="chat"></div>
+<div class="talk">
+<button id="mic">按住说话<br>Hold to talk</button>
+<div class="hint">按住按钮或空格键说话，按下时会锁定框里的物品；说话时会打断 AI</div>
+<form id="ask"><input id="q" placeholder="也可以打字：这个可以借走 / Can I take this one?"><button class="s">发送</button></form>
+</div>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let player = new Audio(), recorder = null, chunks = [], busy = false, locked = [];
+
+function stopAudio() { player.pause(); }
+function play(url) { if (!url) return; stopAudio(); player = new Audio(url); player.play().catch(() => {}); }
+function esc(s) { return (s || "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
+function bubble(cls, meta, text) {
+  const d = document.createElement("div"); d.className = "msg " + cls;
+  d.innerHTML = `<div class="meta">${meta}</div>${esc(text)}`; $("chat").appendChild(d); $("chat").scrollTop = 1e9;
+}
+function renderState(s) {
+  $("lang").textContent = s.output_lang === "zh" ? "中文" : "English";
+  if (s.center_items) $("inbox").textContent = s.center_items.length ? s.center_items.join("、") : "—";
+  if (!s.rules) return;
+  $("rules").innerHTML = s.rules.length ? s.rules.map((r) =>
+    `<div class="rule"><span>${esc(r.item)}<span class="en">${esc(r.item_en)}</span></span><span class="r">${esc(r.rule)}</span></div>`).join("")
+    : '<div class="empty">还没有规则。把东西放进选物框，说“这个可以借走”。</div>';
+}
+async function poll() {
+  try {
+    const h = await (await fetch("/api/health")).json();
+    const set = (id, ok) => $(id).className = "chip " + (ok ? "ok" : "bad");
+    set("c-cam", h.camera); set("c-ai", h.openai); set("c-voice", h.elevenlabs);
+    if (!recorder) renderState(await (await fetch("/api/booth/state")).json());
+  } catch { $("c-cam").className = "chip bad"; }
+}
+setInterval(poll, 800); poll();
+
+async function send(body) {
+  busy = true; $("mic").className = "busy"; $("mic").innerHTML = "翻译中…<br>Thinking";
+  try {
+    const r = await fetch("/api/booth/ask", { method: "POST", body });
+    const raw = await r.text(); let e;
+    try { e = JSON.parse(raw); } catch { throw new Error("服务器出错（" + r.status + "）"); }
+    if (!r.ok) throw new Error(e.detail || "请求失败");
+    const who = e.speaker_lang === "zh" ? "主人 Owner · 中文" : "访客 Visitor · English";
+    bubble(e.speaker_lang, `${who} · 框里：${(e.center_items || []).join("、") || "无"}`, e.text);
+    bubble("ai", `AI · ${e.reply_lang === "zh" ? "中文" : "English"} · ${e.action} · ${e.seconds}s`, e.reply);
+    renderState(e); play(e.audio_url);
+  } catch (err) { bubble("err", "出错", err.message); }
+  busy = false; $("mic").className = ""; $("mic").innerHTML = "按住说话<br>Hold to talk";
+}
+async function startRec() {
+  if (busy || recorder) return;
+  stopAudio();                                   // barge-in: stop AI immediately
+  fetch("/api/mark", { method: "POST" }).then((r) => r.json()).then((m) => { locked = m.center_items; $("inbox").textContent = locked.join("、") || "—"; });
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { bubble("err", "麦克风", "没有麦克风权限：点地址栏左侧图标允许麦克风，再刷新。"); return; }
+  chunks = []; recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (ev) => chunks.push(ev.data);
+  recorder.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(chunks, { type: recorder.mimeType }); recorder = null;
+    if (blob.size < 2000) { $("mic").className = ""; $("mic").innerHTML = "按住说话<br>Hold to talk"; return; }
+    const fd = new FormData(); fd.append("audio", blob, "speech." + (blob.type.includes("mp4") ? "mp4" : "webm")); send(fd);
+  };
+  recorder.start(); $("mic").className = "rec"; $("mic").innerHTML = "正在听…<br>Listening";
+}
+function stopRec() { if (recorder && recorder.state === "recording") recorder.stop(); }
+$("mic").addEventListener("pointerdown", startRec);
+["pointerup", "pointerleave"].forEach((ev) => $("mic").addEventListener(ev, stopRec));
+document.addEventListener("keydown", (e) => { if (e.code === "Space" && e.target.tagName !== "INPUT" && !e.repeat) { e.preventDefault(); startRec(); } });
+document.addEventListener("keyup", (e) => { if (e.code === "Space" && e.target.tagName !== "INPUT") { e.preventDefault(); stopRec(); } });
+$("ask").addEventListener("submit", async (e) => {
+  e.preventDefault(); const q = $("q").value.trim(); if (!q) return; $("q").value = "";
+  stopAudio(); await fetch("/api/mark", { method: "POST" });
+  const fd = new FormData(); fd.append("text", q); send(fd);
+});
+$("reset").addEventListener("click", async () => { renderState(await (await fetch("/api/booth/reset", { method: "POST" })).json()); $("chat").innerHTML = ""; });
+$("go").addEventListener("click", () => { new Audio().play().catch(() => {}); $("start").remove(); });
+</script>
+</body>
+</html>

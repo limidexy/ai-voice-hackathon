@@ -60,7 +60,7 @@ def status() -> dict:
 
 # ---------- speech to text ----------
 
-def transcribe(audio_bytes: bytes, filename: str = "speech.webm") -> str:
+def transcribe(audio_bytes: bytes, filename: str = "speech.webm", language: str | None = "zh") -> str:
     if not openai_key():
         raise RuntimeError("没有 OPENAI_API_KEY，无法识别语音，请改用文字输入。")
     from openai import OpenAI
@@ -69,9 +69,11 @@ def transcribe(audio_bytes: bytes, filename: str = "speech.webm") -> str:
     last_error: Exception | None = None
     for model in (os.getenv("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe"), "whisper-1"):
         try:
+            extra = {"language": language} if language else {}
+            prompt = "以下是普通话提问，请用简体中文转写。" if language == "zh" else \
+                "展位对话，可能是中文或英文。Booth chat in Mandarin (简体中文) or English: mouse, keyboard, borrow."
             result = client.audio.transcriptions.create(
-                model=model, file=(filename, audio_bytes), language="zh",
-                prompt="以下是普通话提问，请用简体中文转写。",
+                model=model, file=(filename, audio_bytes), prompt=prompt, **extra,
             )
             text = (result.text or "").strip()
             return text.translate(str.maketrans("邊這裡麼個嗎們點後麵兒東來說還開關門車機燈書筆電視腦椅",
@@ -142,12 +144,12 @@ def _known_names() -> set[str]:
 
 # ---------- text to speech ----------
 
-def speak_to_file(text: str) -> tuple[Path, str]:
+def speak_to_file(text: str, instructions: str | None = None) -> tuple[Path, str]:
     """Synthesize text, return (audio path, engine name)."""
     text = re.sub(r"\s+", " ", text).strip()[:400]
     for engine in (_elevenlabs_tts, _openai_tts, _mac_tts):
         try:
-            path = engine(text)
+            path = engine(text, instructions) if engine is _openai_tts else engine(text)
             if path is not None:
                 return path, engine.__name__.strip("_").replace("_tts", "")
         except Exception as error:
@@ -191,7 +193,7 @@ def _elevenlabs_tts(text: str) -> Path | None:
     return path
 
 
-def _openai_tts(text: str) -> Path | None:
+def _openai_tts(text: str, instructions: str | None = None) -> Path | None:
     if not openai_key():
         return None
     from openai import OpenAI
@@ -202,6 +204,7 @@ def _openai_tts(text: str) -> Path | None:
         model=os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts"),
         voice=os.getenv("OPENAI_TTS_VOICE", "coral"),
         input=text,
+        instructions=instructions or "Speak naturally and clearly.",
         response_format="mp3",
     ) as response:
         response.stream_to_file(path)
@@ -211,7 +214,8 @@ def _openai_tts(text: str) -> Path | None:
 def _mac_tts(text: str) -> Path | None:
     aiff = AUDIO_DIR / f"{uuid.uuid4().hex}.aiff"
     wav = aiff.with_suffix(".wav")
-    for voice in ("Tingting", "Meijia", None):
+    is_chinese = bool(re.search(r"[\u4e00-\u9fff]", text))
+    for voice in (("Tingting", "Meijia", None) if is_chinese else ("Samantha", None)):
         command = ["/usr/bin/say", "-o", str(aiff)] + (["-v", voice] if voice else []) + [text]
         if subprocess.run(command, capture_output=True).returncode == 0:
             break
