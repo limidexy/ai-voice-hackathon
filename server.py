@@ -1,0 +1,352 @@
+"""Voice Eyes backend: camera + YOLO + proactive alerts + voice Q&A.
+
+Run:  .venv/bin/python server.py      then open http://localhost:8000
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+import cv2
+import numpy as np
+import uvicorn
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from PIL import Image, ImageDraw
+
+import ai_services
+from camera_preview import _chinese_font
+from scene_description import POSITIONS, Detection, detect_objects, open_camera, read_frame, scene_sentence
+
+ROOT = Path(__file__).parent
+load_dotenv(ROOT / ".env")
+
+DETECT_INTERVAL = float(os.getenv("DETECT_INTERVAL", "0.4"))
+MIRROR = os.getenv("CAMERA_MIRROR", "0") == "1"
+ALERT_CLASSES = {
+    "人", "狗", "猫", "自行车", "汽车", "摩托车", "椅子", "手机", "杯子", "瓶子",
+    "背包", "笔记本电脑", "刀", "剪刀", "行李箱", "餐桌", "沙发",
+}
+DANGER_CLASSES = {"刀", "剪刀", "汽车", "自行车", "摩托车"}
+
+
+def det_to_dict(d: Detection, width: int, height: int) -> dict:
+    x1, y1, x2, y2 = d.bounds
+    return {
+        "name": d.name, "measure": d.measure, "position": POSITIONS[d.position],
+        "size": d.size, "confidence": round(d.confidence, 2),
+        "area": round((x2 - x1) * (y2 - y1) / (width * height), 3),
+        "box": [round(x1 / width, 3), round(y1 / height, 3), round(x2 / width, 3), round(y2 / height, 3)],
+    }
+
+
+class Vision:
+    """Owns the camera: keeps the newest frame, detections and annotated JPEG."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.frame: np.ndarray | None = None
+        self.detections: list[Detection] = []
+        self.det_dicts: list[dict] = []
+        self.sentence = "正在启动摄像头……"
+        self.jpeg: bytes | None = None
+        self.error: str | None = None
+        self.on_detections = None  # callback(list[dict])
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        while True:
+            try:
+                with open_camera() as (camera, name):
+                    print(f"摄像头已打开：{name}", flush=True)
+                    self.error = None
+                    last_detect = 0.0
+                    while True:
+                        frame = read_frame(camera)
+                        if MIRROR:
+                            frame = cv2.flip(frame, 1)
+                        now = time.monotonic()
+                        if now - last_detect >= DETECT_INTERVAL:
+                            last_detect = now
+                            self._detect(frame)
+                        self._annotate(frame)
+                        time.sleep(0.03)
+            except Exception as error:
+                self.error = f"摄像头错误：{error}"
+                self.sentence = self.error
+                print(self.error, flush=True)
+                time.sleep(2)
+
+    def _detect(self, frame: np.ndarray) -> None:
+        detections = detect_objects(frame)
+        h, w = frame.shape[:2]
+        dicts = [det_to_dict(d, w, h) for d in detections]
+        with self.lock:
+            self.frame = frame
+            self.detections = detections
+            self.det_dicts = dicts
+            self.sentence = scene_sentence(detections)
+        if self.on_detections:
+            try:
+                self.on_detections(dicts)
+            except Exception as error:
+                print(f"提醒逻辑出错：{error}", flush=True)
+
+    def _annotate(self, frame: np.ndarray) -> None:
+        with self.lock:
+            detections = list(self.detections)
+            self.frame = frame
+        image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        draw = ImageDraw.Draw(image)
+        font = _chinese_font(22)
+        for d in detections:
+            x1, y1, x2, y2 = d.bounds
+            color = (255, 90, 90) if d.name == "人" else (106, 235, 179)
+            draw.rectangle((x1, y1, x2, y2), outline=color, width=3)
+            label = f"{d.name} {POSITIONS[d.position]} {d.size}"
+            tw = draw.textlength(label, font=font)
+            draw.rectangle((x1, max(0, y1 - 28), x1 + tw + 10, max(28, y1)), fill=color)
+            draw.text((x1 + 5, max(0, y1 - 27)), label, fill=(15, 15, 15), font=font)
+        bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+        ok, buffer = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        if ok:
+            with self.lock:
+                self.jpeg = buffer.tobytes()
+
+    def snapshot(self) -> tuple[str, list[dict], bytes | None]:
+        with self.lock:
+            frame = self.frame
+            sentence, dicts = self.sentence, list(self.det_dicts)
+        raw = None
+        if frame is not None:
+            small = cv2.resize(frame, (640, int(640 * frame.shape[0] / frame.shape[1])))
+            ok, buffer = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            raw = buffer.tobytes() if ok else None
+        return sentence, dicts, raw
+
+
+class Events:
+    """Fan out events (alerts, answers) to all connected pages via SSE."""
+
+    def __init__(self) -> None:
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.queues: set[asyncio.Queue] = set()
+        self.recent: deque[dict] = deque(maxlen=30)
+        self.audio: dict[str, Path] = {}
+
+    def add_audio(self, path: Path) -> str:
+        audio_id = path.name
+        self.audio[audio_id] = path
+        return f"/api/audio/{audio_id}"
+
+    def publish(self, event: dict) -> None:
+        event.setdefault("time", time.strftime("%H:%M:%S"))
+        self.recent.append(event)
+        if self.loop:
+            for queue in list(self.queues):
+                self.loop.call_soon_threadsafe(queue.put_nowait, event)
+
+
+class Watcher:
+    """Turns detection changes into short spoken alerts."""
+
+    def __init__(self, events: Events) -> None:
+        self.events = events
+        self.enabled = os.getenv("WATCH", "1") == "1"
+        self.seen: dict[str, int] = {}
+        self.absent: dict[str, int] = {}
+        self.announced: set[str] = set()
+        self.person_area: deque[tuple[float, float]] = deque(maxlen=12)
+        self.last_said: dict[str, float] = {}
+        self.last_any = 0.0
+        self.started = time.monotonic()
+
+    def set_enabled(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self.started = time.monotonic()
+        self.announced = {name for name, count in self.seen.items() if count > 0}
+
+    def update(self, dets: list[dict]) -> None:
+        now = time.monotonic()
+        by_name: dict[str, dict] = {}
+        for d in dets:
+            if d["name"] not in by_name or d["area"] > by_name[d["name"]]["area"]:
+                by_name[d["name"]] = d
+        for name in set(self.seen) | set(by_name):
+            if name in by_name:
+                self.seen[name] = self.seen.get(name, 0) + 1
+                self.absent[name] = 0
+            else:
+                self.seen[name] = 0
+                self.absent[name] = self.absent.get(name, 0) + 1
+                if self.absent[name] >= 5:
+                    self.announced.discard(name)
+        person = by_name.get("人")
+        self.person_area.append((now, person["area"] if person else 0.0))
+
+        if not self.enabled or now - self.started < 2.5:
+            if now - self.started < 2.5:
+                self.announced |= set(by_name)
+            return
+        alert = self._pick_alert(by_name, now)
+        if alert:
+            key, text, level = alert
+            self.last_said[key] = now
+            self.last_any = now
+            threading.Thread(target=self._speak, args=(text, level), daemon=True).start()
+
+    def _pick_alert(self, by_name: dict[str, dict], now: float):
+        def ready(key: str, cooldown: float = 8.0) -> bool:
+            return now - self.last_said.get(key, -99) > cooldown and now - self.last_any > 3.0
+
+        person = by_name.get("人")
+        if person and person["area"] >= 0.12:
+            window = [a for t, a in self.person_area if now - t <= 1.8]
+            if window and person["area"] >= 1.5 * max(min(window), 0.02) and ready("approach"):
+                return "approach", f"注意，{person['position']}有人正在靠近。", "warn"
+        for d in by_name.values():
+            if d["position"] == "正前方" and d["area"] >= 0.4 and ready(f"close:{d['name']}", 10):
+                return f"close:{d['name']}", f"小心，正前方很近有{d['measure']}{d['name']}。", "warn"
+        for name, d in by_name.items():
+            if name in ALERT_CLASSES and self.seen.get(name) == 2 and name not in self.announced:
+                self.announced.add(name)
+                if ready(f"new:{name}", 6):
+                    prefix = "注意，" if name in DANGER_CLASSES else ""
+                    level = "warn" if name in DANGER_CLASSES else "info"
+                    return f"new:{name}", f"{prefix}{d['position']}出现了{d['measure']}{name}。", level
+        return None
+
+    def _speak(self, text: str, level: str) -> None:
+        event = {"type": "alert", "level": level, "text": text}
+        try:
+            path, engine = ai_services.speak_to_file(text)
+            event.update(audio_url=self.events.add_audio(path), engine=engine)
+        except Exception as error:
+            event["error"] = str(error)
+        self.events.publish(event)
+        print(f"[提醒] {text}", flush=True)
+
+
+events = Events()
+watcher = Watcher(events)
+vision = Vision()
+vision.on_detections = watcher.update
+app = FastAPI(title="Voice Eyes")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+@app.on_event("startup")  # noqa
+async def _startup() -> None:
+    events.loop = asyncio.get_running_loop()
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    return (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {**ai_services.status(), "camera": vision.error is None and vision.jpeg is not None,
+            "camera_error": vision.error, "watch": watcher.enabled}
+
+
+@app.get("/api/scene")
+def scene() -> dict:
+    sentence, dets, _ = vision.snapshot()
+    return {"sentence": sentence, "detections": dets}
+
+
+@app.get("/api/video")
+def video() -> StreamingResponse:
+    def frames():
+        while True:
+            jpeg = vision.jpeg
+            if jpeg:
+                yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"
+            time.sleep(1 / 15)
+    return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.get("/api/frame.jpg")
+def frame_jpg():
+    if not vision.jpeg:
+        raise HTTPException(503, "摄像头还没准备好")
+    return StreamingResponse(iter([vision.jpeg]), media_type="image/jpeg")
+
+
+@app.post("/api/ask")
+def ask(audio: UploadFile | None = File(None), question: str | None = Form(None)) -> dict:
+    started = time.monotonic()
+    if audio is not None:
+        try:
+            question = ai_services.transcribe(audio.file.read(), audio.filename or "speech.webm")
+        except RuntimeError as error:
+            raise HTTPException(400, str(error))
+    question = (question or "").strip()
+    if not question:
+        raise HTTPException(400, "没有听清问题，请再说一次。")
+    sentence, dets, jpeg = vision.snapshot()
+    reply, mode = ai_services.answer(question, sentence, dets, jpeg)
+    result = {"type": "answer", "question": question, "scene": sentence, "answer": reply, "mode": mode}
+    try:
+        path, engine = ai_services.speak_to_file(reply)
+        result.update(audio_url=events.add_audio(path), engine=engine)
+    except RuntimeError as error:
+        result["error"] = str(error)
+    result["seconds"] = round(time.monotonic() - started, 1)
+    events.publish(dict(result))
+    print(f"[问答] {question} → {reply}（{result['seconds']}秒）", flush=True)
+    return result
+
+
+@app.post("/api/watch")
+def set_watch(enabled: bool = Form(...)) -> dict:
+    watcher.set_enabled(enabled)
+    return {"watch": watcher.enabled}
+
+
+@app.get("/api/audio/{audio_id}")
+def audio_file(audio_id: str):
+    path = events.audio.get(audio_id)
+    if not path or not path.exists():
+        raise HTTPException(404, "音频不存在")
+    return FileResponse(path)
+
+
+@app.get("/api/events")
+async def stream_events():
+    queue: asyncio.Queue = asyncio.Queue()
+    events.queues.add(queue)
+
+    async def gen():
+        try:
+            yield "retry: 2000\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            events.queues.discard(queue)
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+@app.get("/api/events/recent")
+def recent_events() -> JSONResponse:
+    return JSONResponse(list(events.recent))
+
+
+if __name__ == "__main__":
+    print("打开 http://localhost:8000", flush=True)
+    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("PORT", "8000")), log_level="warning")
