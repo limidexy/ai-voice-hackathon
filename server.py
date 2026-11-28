@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -484,6 +485,22 @@ def booth_ask(audio: UploadFile | None = File(None), text: str | None = Form(Non
     junk = {"", "谢谢", "谢谢观看", "谢谢大家", "字幕", "thank you", "thanks for watching", "you", "bye", "嗯", "啊"}
     if text.strip(" .,!?。，！？…").lower() in junk:
         raise HTTPException(400, "没有听清，请再说一次。")
+    # One interface: "帮我找水杯" / "where is my bottle" switches to find mode, "停止" ends it.
+    if re.search(r"帮我找|找一下|找找|在哪|where('?s| is| are)|\bfind\b", text.lower()):
+        guard.hush(3600)
+        finder.warm_up()
+        event = finder.start(text)
+        return {"type": "booth", "action": "find", "text": text, "reply": event["reply"], "reply_lang": event.get("reply_lang", "zh"),
+                "speaker_lang": "zh" if re.search(r"[\u4e00-\u9fff]", text) else "en", "center_items": [],
+                "audio_url": event.get("audio_url"), "seconds": 0, **booth.state()}
+    if finder.active and re.search(r"停止|不用找了|找到了|\bstop\b|got it", text.lower()):
+        finder.stop()
+        guard.mute_until = 0
+        reply = "好的，停止找东西。" if re.search(r"[\u4e00-\u9fff]", text) else "Okay, I've stopped searching."
+        path, _ = ai_services.speak_to_file(reply)
+        return {"type": "booth", "action": "find_stop", "text": text, "reply": reply, "reply_lang": "zh",
+                "speaker_lang": "zh" if re.search(r"[\u4e00-\u9fff]", text) else "en", "center_items": [],
+                "audio_url": events.add_audio(path), "seconds": 0, **booth.state()}
     mark_items, mark_time, mark_image = marks.pop("last", ([], 0.0, None))
     fresh = time.monotonic() - mark_time < 30
     items = mark_items if fresh else vision.center_items()

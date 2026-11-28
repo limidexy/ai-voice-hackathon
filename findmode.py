@@ -13,8 +13,11 @@ from booth import EN_NAMES
 
 DIR_ZH = {"left": "左边", "center": "正前方", "right": "右边"}
 DIR_EN = {"left": "on the left", "center": "straight ahead", "right": "on the right"}
-SYNONYMS = {"水杯": "杯子", "瓶子": "水瓶", "矿泉水": "水瓶", "水壶": "水瓶", "电话": "手机",
-            "bottle": "水瓶", "water": "水瓶", "cup": "杯子", "mug": "杯子", "phone": "手机",
+# Things people call by one word but the detector may label differently.
+FAMILIES = {"水杯": {"水杯", "杯子", "水瓶", "瓶子"}, "杯子": {"杯子", "水杯"}, "水瓶": {"水瓶", "瓶子", "水杯"},
+            "瓶子": {"瓶子", "水瓶", "水杯"}}
+SYNONYMS = {"瓶子": "水瓶", "矿泉水": "水瓶", "水壶": "水瓶", "电话": "手机",
+            "bottle": "水瓶", "water": "水瓶", "cup": "水杯", "mug": "水杯", "tumbler": "水杯", "phone": "手机",
             "mouse": "鼠标", "keyboard": "键盘", "laptop": "笔记本电脑", "glasses": "眼镜", "book": "书",
             "pen": "笔", "headphones": "耳机", "charger": "充电器", "bag": "帆布袋", "can": "易拉罐"}
 IGNORE = {"人", "手"}
@@ -43,11 +46,12 @@ def temp_find_object(question: str, detections: list[dict]) -> dict:
     """Stand-in with the same output shape as the teammate's ai_services.find_object."""
     lang = "zh" if re.search(r"[\u4e00-\u9fff]", question) else "en"
     target = parse_target(question)
-    en = EN_NAMES.get(target, target) if target else ""
+    en = (EN_NAMES.get(target) or {"水杯": "cup"}.get(target, target)) if target else ""
     if not target:
         reply = "你想找什么？比如说：帮我找水瓶。" if lang == "zh" else "What should I look for? For example: find my water bottle."
         return {"target": None, "status": "not_seen", "direction": None, "reply": reply, "reply_lang": lang}
-    hits = [d for d in detections if d["name"] == target]
+    family = FAMILIES.get(target, {target})
+    hits = [d for d in detections if d["name"] in family]
     if not hits:
         reply = f"还没看到{target}，请把镜头慢慢往右扫一点。" if lang == "zh" else f"I don't see the {en} yet. Pan slowly to the right."
         return {"target": target, "status": "not_seen", "direction": None, "reply": reply, "reply_lang": lang}
@@ -139,7 +143,10 @@ class FindSession:
 
     def _highlight(self, result: dict) -> None:
         if result.get("status") == "found" and result.get("target"):
-            self.vision.highlight = (result["target"], time.monotonic() + 1.5)
+            _, dets, _ = self.vision.snapshot()
+            family = FAMILIES.get(result["target"], {result["target"]})
+            shown = next((d["name"] for d in dets if d["name"] in family), result["target"])
+            self.vision.highlight = (shown, time.monotonic() + 1.5)
 
     # ---------- live updates (called on every detection cycle) ----------
     def update(self, dets: list[dict]) -> None:
@@ -177,7 +184,8 @@ class FindSession:
             self.busy = False
 
     def _guide_hand(self, result: dict, dets: list[dict]) -> None:
-        target = next((d for d in dets if d["name"] == result.get("target")), None)
+        family = FAMILIES.get(result.get("target"), {result.get("target")})
+        target = next((d for d in dets if d["name"] in family), None)
         hand = max((d for d in dets if d["name"] == "手"), key=lambda d: d["confidence"], default=None)
         if not target or not hand:
             self.hand_key = None

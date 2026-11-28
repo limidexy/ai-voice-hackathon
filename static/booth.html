@@ -104,7 +104,7 @@ input#q:focus{outline:2px solid rgba(255,196,0,.5)}
 <label class="hf"><input type="checkbox" id="guard" checked> 主动提醒：拿起有规则的东西时 AI 自己开口</label>
 <label class="hf"><input type="checkbox" id="hf"> 免按键对话（框里有东西时才听）</label>
 <div class="hint"></div>
-<form id="ask"><input id="q" placeholder="打字也行：这个可以借走 / Can I take this one?"><button class="s">发送</button></form>
+<form id="ask"><input id="q" placeholder="这个可以借走 / Can I take this one? / 帮我找水杯 / 停止"><button class="s">发送</button></form>
 </div>
 </section>
 </main>
@@ -152,6 +152,11 @@ setInterval(poll, 450); poll();
 const es = new EventSource("/api/events");
 es.onmessage = (m) => {
   const e = JSON.parse(m.data);
+  if (e.type === "find" && e.kind !== "start") {
+    bubble("guard", `AI 找东西 · ${({appeared:"进入画面",moved:"位置变了",left_view:"离开画面",ambiguous:"有多个",hand:"引导手"})[e.kind] || e.kind}`, e.reply);
+    if (!recorder && !hf.speaking && !busy) play(e.audio_url);
+    return;
+  }
   if (e.type !== "guard") return;
   bubble("guard", `AI 主动提醒 · ${e.reply_lang === "zh" ? "中文" : "English"} · 没人问，它看到有人拿起了${e.item}`, e.text);
   if (!recorder && !hf.speaking && !busy) play(e.audio_url);
