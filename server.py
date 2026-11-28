@@ -147,6 +147,18 @@ class Vision:
         ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
         return buffer.tobytes() if ok else None
 
+    def center_crop(self) -> bytes | None:
+        with self.lock:
+            frame = self.frame
+        if frame is None:
+            return None
+        h, w = frame.shape[:2]
+        # A little margin around the picking box so hands and edges are visible.
+        x1, y1 = int(max(0, CENTER[0] - 0.05) * w), int(max(0, CENTER[1] - 0.05) * h)
+        x2, y2 = int(min(1, CENTER[2] + 0.05) * w), int(min(1, CENTER[3] + 0.05) * h)
+        ok, buffer = cv2.imencode(".jpg", frame[y1:y2, x1:x2], [cv2.IMWRITE_JPEG_QUALITY, 88])
+        return buffer.tobytes() if ok else None
+
     def center_items(self) -> list[str]:
         with self.lock:
             dets = [d for d in self.det_dicts if d["in_center"] and d["name"] != "人"]
@@ -288,7 +300,7 @@ class Watcher:
 
 events = Events()
 booth = Booth()
-marks: dict[str, tuple[list[str], float]] = {}
+marks: dict[str, tuple[list[str], float, bytes | None]] = {}
 watcher = Watcher(events)
 vision = Vision()
 vision.on_detections = watcher.update
@@ -328,13 +340,13 @@ def assist_page() -> str:
 def mark() -> dict:
     """Called when the speaker presses talk: remember what was in the box at that moment."""
     items = vision.center_items()
-    marks["last"] = (items, time.monotonic())
-    return {"center_items": items}
+    marks["last"] = (items, time.monotonic(), vision.center_crop())
+    return {"center_items": [booth.display(i) for i in items]}
 
 
 @app.get("/api/booth/state")
 def booth_state() -> dict:
-    return {**booth.state(), "center_items": vision.center_items()}
+    return {**booth.state(), "center_items": [booth.display(i) for i in vision.center_items()]}
 
 
 @app.post("/api/booth/reset")
@@ -354,9 +366,11 @@ def booth_ask(audio: UploadFile | None = File(None), text: str | None = Form(Non
     text = (text or "").strip()
     if not text:
         raise HTTPException(400, "没有听清，请再说一次。")
-    mark_items, mark_time = marks.pop("last", ([], 0.0))
-    items = mark_items if time.monotonic() - mark_time < 30 else vision.center_items()
-    result = booth.handle(text, items)
+    mark_items, mark_time, mark_image = marks.pop("last", ([], 0.0, None))
+    fresh = time.monotonic() - mark_time < 30
+    items = mark_items if fresh else vision.center_items()
+    image = mark_image if fresh else vision.center_crop()
+    result = booth.handle(text, items, image)
     item = (result.get("item") or "").strip()
     if item:
         vision.highlight = (item, time.monotonic() + 5)

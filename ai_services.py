@@ -67,7 +67,7 @@ def transcribe(audio_bytes: bytes, filename: str = "speech.webm", language: str 
 
     client = OpenAI(api_key=openai_key(), timeout=20, max_retries=1)
     last_error: Exception | None = None
-    for model in (os.getenv("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe"), "whisper-1"):
+    for model in (os.getenv("OPENAI_STT_MODEL", "gpt-4o-transcribe"), "gpt-transcribe", "gpt-4o-mini-transcribe", "whisper-1"):
         try:
             extra = {"language": language} if language else {}
             prompt = "以下是普通话提问，请用简体中文转写。" if language == "zh" else \

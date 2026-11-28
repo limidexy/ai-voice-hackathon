@@ -41,7 +41,11 @@ BOOTH_PROMPT = """你是展位上的现场口译员。展位主人说中文，�
 6. 如果说话人是在回答你之前的反问（比如"鼠标"），按上下文完成原来的动作。
 7. 摄像头的识别可能出错，人永远比摄像头可信。只要有人纠正物品名（"这不是墨镜，是眼镜"、"it's not a phone, it's a soda can"、"这个叫易拉罐"）→ rename：
    item 填框里原来的名字，new_name/new_name_en 填正确名字，reply 用说话人的语言简短认错并确认，比如 "Sorry, my mistake — that's your glasses." / "抱歉，看错了，是眼镜。" tone 用 apologetic。绝不和人争辩。
-8. 回答最多两句，口语化，不要解释你是 AI。"""
+8. 可能附带一张"按下说话那一刻选物框的截图"。检测名只是参考，截图才是真相：
+   - 如果截图里的东西明显不是检测名（比如检测成手机，图里是易拉罐），照常判断动作，但在 new_name/new_name_en 填你看到的正确名字，reply 里用正确名字。
+   - 如果检测结果为空，但截图里能清楚看到一件被拿着或放在中间的物品，就当它是"这个"，new_name/new_name_en 填它的名字。
+   - 截图里看不清或有多件分不清 → clarify。
+9. 回答最多两句，口语化，不要解释你是 AI。"""
 
 
 class Booth:
@@ -71,7 +75,7 @@ class Booth:
             self.output_lang = "en"
             self.aliases.clear()
 
-    def handle(self, text: str, center_items: list[str]) -> dict:
+    def handle(self, text: str, center_items: list[str], image: bytes | None = None) -> dict:
         detected = list(center_items)
         center_items = [self.display(n) for n in center_items]
         original = dict(zip(center_items, detected))
@@ -89,7 +93,9 @@ class Booth:
             self.pending = None
         elif named and not wants_language and not is_rename:
             center_items = [named[0]]
-        if not wants_language and len(center_items) != 1:
+        if not wants_language and len(center_items) > 1:
+            return self._clarify(heard, text, speaker_lang, center_items)
+        if not wants_language and not center_items and not (image and ai_services.openai_key()):
             return self._clarify(heard, text, speaker_lang, center_items)
         self.pending = None
         with self.lock:
@@ -99,13 +105,22 @@ class Booth:
                 "已记住的规则": self.rules, "最近对话": self.history[-8:],
                 "当前输出语言": self.output_lang,
             }
-        result = self._ask_model(payload) if ai_services.openai_key() else None
+        result = self._ask_model(payload, image) if ai_services.openai_key() else None
         if result is None:
             result = self._fallback(text, speaker_lang, center_items)
 
         with self.lock:
             item = (result.get("item") or "").strip()
             new_name = (result.get("new_name") or "").strip()
+            if new_name and result.get("action") != "rename" and new_name not in (item, self.display(item)):
+                # The model saw something different from (or missed by) the detector.
+                if len(detected) == 1:
+                    self.aliases[detected[0]] = new_name
+                if result.get("new_name_en"):
+                    EN_NAMES[new_name] = result["new_name_en"].strip()
+                item = new_name
+                result["item"] = new_name
+                result["corrected_by_vision"] = True
             if result.get("action") == "rename" and new_name:
                 source = original.get(item) or (detected[0] if len(detected) == 1 else item)
                 old_display = self.display(source)
@@ -142,19 +157,28 @@ class Booth:
         return {"action": "clarify", "item": "", "reply": reply, "reply_lang": lang, "tone": "neutral",
                 "speaker_lang": "zh" if re.search(r"[\u4e00-\u9fff]", heard) else "en", "center_items": items}
 
-    def _ask_model(self, payload: dict) -> dict | None:
+    def _ask_model(self, payload: dict, image: bytes | None = None) -> dict | None:
         from openai import OpenAI
         import os
 
         try:
-            client = OpenAI(api_key=ai_services.openai_key(), timeout=15, max_retries=0)
+            import base64
+
+            client = OpenAI(api_key=ai_services.openai_key(), timeout=25, max_retries=0)
+            content: list[dict] = [{"type": "input_text", "text": "JSON input:\n" + json.dumps(payload, ensure_ascii=False)}]
+            if image:
+                content.append({"type": "input_image", "detail": "high",
+                                "image_url": "data:image/jpeg;base64," + base64.b64encode(image).decode()})
+            model = os.getenv("BOOTH_MODEL", "gpt-5.5")
+            extra = {"reasoning": {"effort": os.getenv("BOOTH_EFFORT", "low")}} if model.startswith(("gpt-5", "o")) else {}
             response = client.responses.create(
-                model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+                model=model,
                 instructions=BOOTH_PROMPT,
-                input="JSON input:\n" + json.dumps(payload, ensure_ascii=False),
+                input=[{"role": "user", "content": content}],
                 text={"format": {"type": "json_object"}},
-                max_output_tokens=200,
+                max_output_tokens=2000,
                 store=False,
+                **extra,
             )
             data = json.loads(response.output_text)
             if not data.get("reply"):
