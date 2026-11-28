@@ -131,7 +131,7 @@ def vision_find(question: str, detections: list[dict], jpeg: bytes | None) -> di
 
         client = OpenAI(api_key=ai_services.openai_key(), timeout=20, max_retries=0)
         dets = [f"{d['name']}（{DIR_ZH[_direction(d['box'])]}）" for d in detections if d["name"] not in IGNORE]
-        model = os.getenv("FIND_MODEL", "gpt-5.5")
+        model = os.getenv("FIND_MODEL", "gpt-5.4")
         extra = {"reasoning": {"effort": "none"}} if model.startswith("gpt-5") else {}
         response = client.responses.create(
             model=model, max_output_tokens=600, store=False, text={"format": {"type": "json_object"}},
@@ -173,6 +173,7 @@ class FindSession:
         self.last_announce = 0.0
         self.touch_count = 0
         self.started_at = 0.0
+        self.last_found_size, self.last_found_time = "", 0.0
         self.lock = threading.Lock()
 
     # ---------- speech ----------
@@ -261,6 +262,10 @@ class FindSession:
             now = time.monotonic()
             if result.get("status") == "found":
                 self.vision_result, self.miss_count = None, 0  # the detector sees it: follow it live
+                fam = FAMILIES.get(result.get("target"), {result.get("target")})
+                hit = next((d for d in dets if d["name"] in fam), None)
+                if hit:
+                    self.last_found_size, self.last_found_time = hit["size"], now
             else:
                 self.miss_count += 1
                 if self.vision_result and now - self.vision_time < 6:
@@ -288,6 +293,11 @@ class FindSession:
                 if self.cand_count >= 2 and gap_ok and not hand_busy:  # stable ~1.5 s, not chatty
                     previous = self.spoken_key[0] if self.spoken_key else None
                     self.spoken_key, self.candidate, self.cand_count = key, None, 0
+                    last_close = (self.last_found_size == "大" and time.monotonic() - self.last_found_time < 4)
+                    if key[0] == "not_seen" and previous == "found" and last_close:
+                        self.active = False  # picked up, not lost
+                        self._announce({**result, "reply": "看起来你已经拿到了。" if DETAIL["lang"] == "zh" else "Looks like you've got it."}, "done")
+                        return
                     if key[0] == "found":
                         kind = "moved" if previous == "found" else "appeared"
                     else:

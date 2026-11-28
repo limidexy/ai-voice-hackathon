@@ -495,7 +495,7 @@ def find_talk(audio: UploadFile | None = File(None), text: str | None = Form(Non
         guard.hush(3600)
         finder.warm_up()
         return {"text": text, **finder.start(text), "active": True}
-    if re.search(r"^(停|停止|停下|不用了|不用找了|算了吧?|好了|拿到了|\bstop\b|never ?mind|got it)", text.lower()):
+    if re.search(r"(^停|停止|停下|不用了|不用找了|^算了吧?$|^好了|拿到了|找到了|\bstop\b|never ?mind|got it|found it|i have it|i've got it)", text.lower()):
         finder.stop()
         reply = "好的，不找了。需要时再叫我。" if zh else "Okay, I'll stop. Just ask when you need me again."
         path, _ = ai_services.speak_to_file(reply)
