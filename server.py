@@ -441,7 +441,8 @@ def find_start(audio: UploadFile | None = File(None), question: str | None = For
 def _setting_intent(text: str, zh: bool = False) -> dict | None:
     t = text.lower()
     pick = lambda cn, en: cn if zh else en
-    if re.search(r"louder|speak up|turn (it )?up|volume up|大声|大点声|声音大", t):
+    print(f"[听到] {text}", flush=True)
+    if re.search(r"loud(er)?\b(?!.*(too|太))|lauder|speak up|turn (it )?up|volume|can'?t hear|hard to hear|大声|大点声|声音大|听不见|听不清", t) and not re.search(r"too loud|quiet|soft", t):
         return {"volume": 1, "reply": pick("好的，我大声一点。", "Sure, I'll speak louder.")}
     if re.search(r"quieter|softer|lower your voice|turn (it )?down|volume down|too loud|小声|小点声|声音小|太吵", t):
         return {"volume": -1, "reply": pick("好的，我小声一点。", "Okay, I'll speak more quietly.")}

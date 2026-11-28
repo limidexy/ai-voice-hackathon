@@ -172,6 +172,7 @@ class FindSession:
         self.miss_count = 0
         self.last_announce = 0.0
         self.touch_count = 0
+        self.started_at = 0.0
         self.lock = threading.Lock()
 
     # ---------- speech ----------
@@ -203,6 +204,7 @@ class FindSession:
 
     # ---------- control ----------
     def start(self, question: str) -> dict:
+        self.started_at = time.monotonic()
         with self.lock:
             self.question, self.active = question, True
             self.candidate, self.cand_count, self.hand_key = None, 0, None
@@ -301,7 +303,7 @@ class FindSession:
     def _guide_hand(self, result: dict, dets: list[dict]) -> None:
         family = FAMILIES.get(result.get("target"), {result.get("target")})
         target = next((d for d in dets if d["name"] in family), None)
-        hand = max((d for d in dets if d["name"] == "手"), key=lambda d: d["confidence"], default=None)
+        hand = max((d for d in dets if d["name"] == "手" and d["confidence"] >= 0.3), key=lambda d: d["confidence"], default=None)
         if not target or not hand:
             self.hand_key = None
             return
@@ -310,7 +312,11 @@ class FindSession:
         b, h = target["box"], hand["box"]
         overlap = max(0, min(b[2], h[2]) - max(b[0], h[0])) * max(0, min(b[3], h[3]) - max(b[1], h[1]))
         zh = DETAIL["lang"] == "zh"
-        if overlap > 0.25 * (h[2] - h[0]) * (h[3] - h[1]):
+        target_area = (b[2] - b[0]) * (b[3] - b[1])
+        hand_inside = b[0] <= hx <= b[2] and b[1] <= hy <= b[3]
+        if time.monotonic() - self.started_at < 3:  # don't claim "in your hand" right after the question
+            return
+        if overlap > 0.4 * target_area or hand_inside:
             key, text = "touch", ("碰到了，就在你手边。" if zh else "You've got it!")
         elif abs(tx - hx) > 0.10:
             right = tx > hx
@@ -326,7 +332,7 @@ class FindSession:
         self.hand_count = self.hand_count + 1 if key == self.hand_cand else 1
         self.hand_cand = key
         if key == "touch":
-            if self.hand_count >= 2:  # confirmed on two evaluations: done
+            if self.hand_count >= 3:  # confirmed on three evaluations (~2 s): done
                 self.active = False
                 done = "碰到了，就在你手里。找到啦！" if zh else "That's it, it's in your hand. Found it!"
                 self._announce({**result, "reply": done}, "done")
