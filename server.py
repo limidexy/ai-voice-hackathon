@@ -425,7 +425,9 @@ def booth_ask(audio: UploadFile | None = File(None), text: str | None = Form(Non
         except RuntimeError as error:
             raise HTTPException(400, str(error))
     text = (text or "").strip()
-    if not text:
+    # Speech models sometimes "hear" these in silence or room noise.
+    junk = {"", "谢谢", "谢谢观看", "谢谢大家", "字幕", "thank you", "thanks for watching", "you", "bye", "嗯", "啊"}
+    if text.strip(" .,!?。，！？…").lower() in junk:
         raise HTTPException(400, "没有听清，请再说一次。")
     mark_items, mark_time, mark_image = marks.pop("last", ([], 0.0, None))
     fresh = time.monotonic() - mark_time < 30

@@ -33,6 +33,10 @@ h3{margin:0 0 10px;font-size:14px;color:var(--dim);font-weight:500;letter-spacin
 #mic{width:128px;height:128px;border-radius:50%;border:none;background:var(--gold);color:#1a1400;font-size:18px;font-weight:700;cursor:pointer;transition:.15s;user-select:none;-webkit-user-select:none;touch-action:none}
 #mic.rec{background:var(--red);color:#fff;transform:scale(1.08);box-shadow:0 0 0 14px rgba(255,107,107,.18)}
 #mic.busy{background:#3a4250;color:var(--dim)}
+#mic.auto{background:#1f3a30;color:var(--mint);box-shadow:0 0 0 calc(var(--lv,0) * 26px) rgba(106,235,179,.22)}
+#mic.auto.rec{background:var(--red);color:#fff}
+.hf{display:flex;align-items:center;gap:8px;font-size:15px;cursor:pointer}
+.hf input{width:18px;height:18px}
 .hint{color:var(--dim);font-size:13px;text-align:center}
 form{display:flex;gap:8px;width:100%}input{flex:1;background:#0d1015;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font-size:15px}
 button.s{background:#252b35;color:var(--text);border:none;border-radius:10px;padding:10px 14px;cursor:pointer}
@@ -59,6 +63,7 @@ button.s{background:#252b35;color:var(--text);border:none;border-radius:10px;pad
 <h3 style="margin-top:16px">对话 · CONVERSATION</h3>
 <div id="chat"></div>
 <div class="talk">
+<label class="hf"><input type="checkbox" id="hf"> 免按键对话 Hands-free</label>
 <button id="mic">按住说话<br>Hold to talk</button>
 <div class="hint">按住按钮或空格键说话，按下时会锁定框里的物品；说话时会打断 AI</div>
 <form id="ask"><input id="q" placeholder="也可以打字：这个可以借走 / Can I take this one?"><button class="s">发送</button></form>
@@ -107,16 +112,20 @@ async function send(body) {
     const r = await fetch("/api/booth/ask", { method: "POST", body });
     const raw = await r.text(); let e;
     try { e = JSON.parse(raw); } catch { throw new Error("服务器出错（" + r.status + "）"); }
-    if (!r.ok) throw new Error(e.detail || "请求失败");
+    if (!r.ok) { if (hf.on && r.status === 400) { busy = false; idleMic(); return; } throw new Error(e.detail || "请求失败"); }
     const who = e.speaker_lang === "zh" ? "主人 Owner · 中文" : "访客 Visitor · English";
     bubble(e.speaker_lang, `${who} · 框里：${(e.center_items || []).join("、") || "无"}`, e.text);
     bubble("ai", `AI · ${e.reply_lang === "zh" ? "中文" : "English"} · ${e.action} · ${e.seconds}s`, e.reply);
     renderState(e); play(e.audio_url);
   } catch (err) { bubble("err", "出错", err.message); }
-  busy = false; $("mic").className = ""; $("mic").innerHTML = "按住说话<br>Hold to talk";
+  busy = false; idleMic();
+}
+function idleMic() {
+  if (hf.on) { $("mic").className = "auto"; $("mic").innerHTML = "自动聆听中<br>Just talk"; }
+  else { $("mic").className = ""; $("mic").innerHTML = "按住说话<br>Hold to talk"; }
 }
 async function startRec() {
-  if (busy || recorder) return;
+  if (busy || recorder || hf.speaking) return;
   stopAudio();                                   // barge-in: stop AI immediately
   fetch("/api/mark", { method: "POST" }).then((r) => r.json()).then((m) => { locked = m.center_items; $("inbox").textContent = locked.join("、") || "—"; });
   let stream;
@@ -144,6 +153,78 @@ $("ask").addEventListener("submit", async (e) => {
 });
 $("reset").addEventListener("click", async () => { seenRows.clear(); renderState(await (await fetch("/api/booth/reset", { method: "POST" })).json()); $("chat").innerHTML = ""; });
 $("go").addEventListener("click", () => { new Audio().play().catch(() => {}); $("start").remove(); });
+
+// ---------- Hands-free: voice activity detection with pre-roll and barge-in ----------
+const hf = { on: false, ctx: null, proc: null, stream: null, ring: [], rec: null, speaking: false,
+             above: 0, below: 0, noise: 0.008, started: 0 };
+const PRE_ROLL = 0.45, END_SILENCE = 0.85, MAX_TURN = 12;
+
+async function hfStart() {
+  hf.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  hf.ctx = new AudioContext();
+  const src = hf.ctx.createMediaStreamSource(hf.stream);
+  hf.proc = hf.ctx.createScriptProcessor(2048, 1, 1);
+  src.connect(hf.proc); hf.proc.connect(hf.ctx.destination);
+  hf.proc.onaudioprocess = (e) => hfFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
+  hf.on = true; idleMic();
+}
+function hfStop() {
+  hf.on = false; hf.speaking = false;
+  try { hf.proc.disconnect(); hf.ctx.close(); hf.stream.getTracks().forEach((t) => t.stop()); } catch {}
+  idleMic();
+}
+function hfFrame(buf) {
+  if (!hf.on) return;
+  let sum = 0; for (const x of buf) sum += x * x;
+  const rms = Math.sqrt(sum / buf.length), sec = buf.length / hf.ctx.sampleRate;
+  const playing = !player.paused && !player.ended;
+  if (!hf.speaking) {
+    hf.ring.push(buf); while (hf.ring.length * sec > PRE_ROLL) hf.ring.shift();
+    if (!playing && !busy && rms < hf.noise * 2.5) hf.noise = hf.noise * 0.97 + rms * 0.03;  // track room noise
+  }
+  // While the AI is talking, demand a clearly louder voice so its own audio doesn't trigger us.
+  const thr = Math.max(hf.noise * 3.2, 0.012) * (playing ? 2.4 : 1);
+  $("mic").style.setProperty("--lv", Math.min(1, rms / (thr * 2)).toFixed(2));
+  if (busy) return;
+  if (!hf.speaking) {
+    hf.above = rms > thr ? hf.above + 1 : 0;
+    if (hf.above * sec >= (playing ? 0.25 : 0.15)) {
+      hf.speaking = true; hf.rec = [...hf.ring]; hf.below = 0; hf.started = performance.now();
+      stopAudio();                                              // barge-in
+      fetch("/api/mark", { method: "POST" }).then((r) => r.json()).then((m) => { $("inbox").textContent = m.center_items.join("、") || "—"; });
+      $("mic").className = "auto rec"; $("mic").innerHTML = "正在听…<br>Listening";
+    }
+  } else {
+    hf.rec.push(buf);
+    hf.below = rms < thr * 0.75 ? hf.below + 1 : 0;
+    const dur = (performance.now() - hf.started) / 1000;
+    if (hf.below * sec >= END_SILENCE || dur > MAX_TURN) {
+      hf.speaking = false;
+      if (dur - hf.below * sec < 0.35) { idleMic(); return; }   // just a cough or click
+      const fd = new FormData(); fd.append("audio", toWav(hf.rec, hf.ctx.sampleRate), "speech.wav"); send(fd);
+    }
+  }
+}
+function toWav(chunks, rate) {
+  const target = 16000, ratio = rate / target;
+  const total = chunks.reduce((n, c) => n + c.length, 0), all = new Float32Array(total);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const n = Math.floor(total / ratio), pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, all[Math.floor(i * ratio)])); pcm[i] = v * 0x7fff; }
+  const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
+  const w = (off, str) => [...str].forEach((ch, i) => dv.setUint8(off + i, ch.charCodeAt(0)));
+  w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, target, true); dv.setUint32(28, target * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  w(36, "data"); dv.setUint32(40, pcm.length * 2, true); new Int16Array(buf, 44).set(pcm);
+  return new Blob([buf], { type: "audio/wav" });
+}
+$("hf").addEventListener("change", async (e) => {
+  if (e.target.checked) {
+    try { await hfStart(); bubble("ai", "系统", "免按键已开启：直接说话，停顿约 1 秒自动发送；AI 说话时开口即可打断。"); }
+    catch { e.target.checked = false; bubble("err", "麦克风", "没有麦克风权限：点地址栏左侧图标允许麦克风。"); }
+  } else hfStop();
+});
 </script>
 </body>
 </html>
