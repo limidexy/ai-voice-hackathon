@@ -404,13 +404,14 @@ async def _startup() -> None:
 
 
 @app.get("/", response_class=HTMLResponse)
-def index() -> str:
-    return (ROOT / "static" / "booth.html").read_text(encoding="utf-8")
-
-
 @app.get("/assist", response_class=HTMLResponse)
-def assist_page() -> str:
-    return (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+def index() -> str:
+    return (ROOT / "static" / "index.html").read_text(encoding="utf-8")  # low-vision find mode
+
+
+@app.get("/booth", response_class=HTMLResponse)
+def booth_page() -> str:
+    return (ROOT / "static" / "booth.html").read_text(encoding="utf-8")
 
 
 @app.post("/api/mark")

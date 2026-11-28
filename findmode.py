@@ -85,6 +85,54 @@ def find_object(question: str, detections: list[dict]) -> dict:
     return temp_find_object(question, detections)
 
 
+VISION_PROMPT = """你在帮一位低视力用户找东西。附图是他的摄像头画面（已镜像：画面右边就是用户的右边）。
+用户说：{q}
+本地检测器看到的（可能认错或漏掉，只作参考）：{dets}
+只输出一个 JSON 对象：
+{{"status": "found 或 not_seen 或 ambiguous", "target": "用户要找的东西的中文名",
+  "direction": "left 或 center 或 right（没找到或不确定时为 null）",
+  "reply": "要说给用户听的话，用用户的语言，最多两句",
+  "reply_lang": "zh 或 en"}}
+要求：
+- 找到了：说在左边/正前方/右边，挨着什么，大概多远（很近/不远/有点远）。例如“水杯在你右边，挨着笔记本电脑，很近。”
+- 有好几个像的：如果用户说了特征（颜色、形状、有没有盖子），挑出符合的那个；分不清就简短描述区别再问是哪一个。
+- 没看到：建议用户把镜头往哪边慢慢转。
+- 用户看不见，所以不要说“看画面”“你看”。"""
+
+
+def vision_find(question: str, detections: list[dict], jpeg: bytes | None) -> dict | None:
+    """Ask GPT-5.5 to look at the whole frame when the detector can't settle it."""
+    if not jpeg or not ai_services.openai_key():
+        return None
+    try:
+        import base64
+        import json
+        import os
+
+        from openai import OpenAI
+
+        client = OpenAI(api_key=ai_services.openai_key(), timeout=20, max_retries=0)
+        dets = [f"{d['name']}（{DIR_ZH[_direction(d['box'])]}）" for d in detections if d["name"] not in IGNORE]
+        model = os.getenv("FIND_MODEL", "gpt-5.5")
+        extra = {"reasoning": {"effort": "none"}} if model.startswith("gpt-5") else {}
+        response = client.responses.create(
+            model=model, max_output_tokens=600, store=False, text={"format": {"type": "json_object"}},
+            input=[{"role": "user", "content": [
+                {"type": "input_text", "text": VISION_PROMPT.format(q=question, dets="、".join(dets) or "无")},
+                {"type": "input_image", "detail": "high", "image_url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()},
+            ]}], **extra,
+        )
+        data = json.loads(response.output_text)
+        if data.get("reply") and data.get("status") in ("found", "not_seen", "ambiguous"):
+            if data.get("direction") not in ("left", "center", "right"):
+                data["direction"] = None
+            data["by_vision"] = True
+            return data
+    except Exception as error:
+        print(f"看图找物失败：{type(error).__name__} {str(error)[:120]}", flush=True)
+    return None
+
+
 class FindSession:
     def __init__(self, vision, events) -> None:
         self.vision, self.events = vision, events
@@ -98,6 +146,10 @@ class FindSession:
         self.busy = False
         self.last_eval = 0.0
         self.tts_cache: dict[str, str] = {}
+        self.vision_result: dict | None = None
+        self.vision_time = 0.0
+        self.last_vision_call = 0.0
+        self.miss_count = 0
         self.lock = threading.Lock()
 
     # ---------- speech ----------
@@ -130,8 +182,16 @@ class FindSession:
         with self.lock:
             self.question, self.active = question, True
             self.candidate, self.cand_count, self.hand_key = None, 0, None
-        _, dets, _ = self.vision.snapshot()
+        _, dets, jpeg = self.vision.snapshot()
         result = find_object(question, dets)
+        self.vision_result, self.miss_count = None, 0
+        if result.get("status") != "found":  # detector unsure: let GPT-5.5 look at the whole frame
+            self.last_vision_call = time.monotonic()
+            seen = vision_find(question, dets, jpeg)
+            if seen:
+                result = {**result, **seen}
+                if seen["status"] == "found":
+                    self.vision_result, self.vision_time = result, time.monotonic()
         self.state = result
         self.spoken_key = (result.get("status"), result.get("direction"))
         self._highlight(result)
@@ -158,6 +218,21 @@ class FindSession:
     def _evaluate(self, dets: list[dict]) -> None:
         try:
             result = find_object(self.question, dets)
+            now = time.monotonic()
+            if result.get("status") == "found":
+                self.vision_result, self.miss_count = None, 0  # the detector sees it: follow it live
+            else:
+                self.miss_count += 1
+                if self.vision_result and now - self.vision_time < 6:
+                    result = self.vision_result  # keep GPT's answer for a moment instead of flip-flopping
+                elif self.miss_count >= 2 and now - self.last_vision_call > 5:
+                    self.last_vision_call = now
+                    _, _, jpeg = self.vision.snapshot()
+                    seen = vision_find(self.question, dets, jpeg)
+                    if seen:
+                        result = {**result, **seen}
+                        if seen["status"] == "found":
+                            self.vision_result, self.vision_time = result, time.monotonic()
             if not self.active:
                 return
             self.state = result
