@@ -30,12 +30,28 @@ SYSTEM_PROMPT = (
 )
 
 
+ENV_FILE = Path(__file__).parent / ".env"
+
+
+def _env(name: str) -> str:
+    """Read .env on every call so a new key works without restarting."""
+    try:
+        from dotenv import dotenv_values
+
+        value = dotenv_values(ENV_FILE).get(name)
+        if value:
+            return value.strip()
+    except Exception:
+        pass
+    return os.getenv(name, "").strip()
+
+
 def openai_key() -> str:
-    return os.getenv("OPENAI_API_KEY", "").strip()
+    return _env("OPENAI_API_KEY")
 
 
 def elevenlabs_key() -> str:
-    return os.getenv("ELEVENLABS_API_KEY", "").strip()
+    return _env("ELEVENLABS_API_KEY")
 
 
 def status() -> dict:
@@ -55,8 +71,11 @@ def transcribe(audio_bytes: bytes, filename: str = "speech.webm") -> str:
         try:
             result = client.audio.transcriptions.create(
                 model=model, file=(filename, audio_bytes), language="zh",
+                prompt="以下是普通话提问，请用简体中文转写。",
             )
-            return (result.text or "").strip()
+            text = (result.text or "").strip()
+            return text.translate(str.maketrans("邊這裡麼個嗎們點後麵兒東來說還開關門車機燈書筆電視腦椅",
+                                                "边这里么个吗们点后面儿东来说还开关门车机灯书笔电视脑椅"))
         except Exception as error:  # try the next model
             last_error = error
     raise RuntimeError(f"语音识别失败：{type(last_error).__name__}")

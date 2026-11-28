@@ -168,11 +168,15 @@ class Watcher:
         self.last_said: dict[str, float] = {}
         self.last_any = 0.0
         self.started = time.monotonic()
+        self.close_streak: dict[str, int] = {}
+        self.far_streak: dict[str, int] = {}
+        self.close_armed: dict[str, bool] = {}
 
     def set_enabled(self, enabled: bool) -> None:
         self.enabled = enabled
         self.started = time.monotonic()
         self.announced = {name for name, count in self.seen.items() if count > 0}
+        self.close_armed = {name: False for name, count in self.close_streak.items() if count > 0}
 
     def update(self, dets: list[dict]) -> None:
         now = time.monotonic()
@@ -212,9 +216,21 @@ class Watcher:
             window = [a for t, a in self.person_area if now - t <= 1.8]
             if window and person["area"] >= 1.5 * max(min(window), 0.02) and ready("approach"):
                 return "approach", f"注意，{person['position']}有人正在靠近。", "warn"
-        for d in by_name.values():
-            if d["position"] == "正前方" and d["area"] >= 0.4 and ready(f"close:{d['name']}", 10):
-                return f"close:{d['name']}", f"小心，正前方很近有{d['measure']}{d['name']}。", "warn"
+        for name in set(self.close_streak) | set(by_name):
+            d = by_name.get(name)
+            is_close = bool(d and d["position"] == "正前方" and d["area"] >= 0.4)
+            if is_close:
+                self.close_streak[name] = self.close_streak.get(name, 0) + 1
+                self.far_streak[name] = 0
+                # Speak once when something becomes close, not every few seconds while it stays.
+                if self.close_streak[name] == 2 and self.close_armed.get(name, True) and ready(f"close:{name}", 15):
+                    self.close_armed[name] = False
+                    return f"close:{name}", f"小心，正前方很近有{d['measure']}{name}。", "warn"
+            else:
+                self.close_streak[name] = 0
+                self.far_streak[name] = self.far_streak.get(name, 0) + 1
+                if self.far_streak[name] >= 4:
+                    self.close_armed[name] = True
         for name, d in by_name.items():
             if name in ALERT_CLASSES and self.seen.get(name) == 2 and name not in self.announced:
                 self.announced.add(name)
@@ -240,6 +256,19 @@ watcher = Watcher(events)
 vision = Vision()
 vision.on_detections = watcher.update
 app = FastAPI(title="Voice Eyes")
+
+
+@app.exception_handler(Exception)
+async def _errors(request, error: Exception):
+    import traceback
+
+    detail = f"{type(error).__name__}: {error}"
+    with open(ROOT / "server.log", "a", encoding="utf-8") as log:
+        log.write(time.strftime("%H:%M:%S ") + request.url.path + "\n" + traceback.format_exc() + "\n")
+    print(f"[错误] {request.url.path} {detail}", flush=True)
+    return JSONResponse({"detail": "服务器出错：" + detail[:200]}, status_code=500)
+
+
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 

@@ -84,7 +84,8 @@ async function send(body) {
   busy = true; $("mic").className = "busy"; $("mic").textContent = "思考中…";
   try {
     const r = await fetch("/api/ask", { method: "POST", body });
-    const e = await r.json();
+    const raw = await r.text(); let e;
+    try { e = JSON.parse(raw); } catch { throw new Error("服务器出错（" + r.status + "）"); }
     if (!r.ok) throw new Error(e.detail || "请求失败");
     e.type = "answer"; addEvent(e); play(e.audio_url, "answer");
   } catch (err) { addEvent({ type: "alert", level: "warn", text: "出错：" + err.message }); }
@@ -93,7 +94,9 @@ async function send(body) {
 async function startRec() {
   if (busy || recorder) return;
   player.pause();
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch (err) { addEvent({ type: "alert", level: "warn", text: "麦克风没有权限：请点地址栏左侧图标，允许麦克风后刷新。" }); return; }
   chunks = []; recorder = new MediaRecorder(stream);
   recorder.ondataavailable = (ev) => chunks.push(ev.data);
   recorder.onstop = () => {
