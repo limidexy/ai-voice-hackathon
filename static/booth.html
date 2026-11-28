@@ -38,6 +38,9 @@ form{display:flex;gap:8px;width:100%}input{flex:1;background:#0d1015;border:1px 
 button.s{background:#252b35;color:var(--text);border:none;border-radius:10px;padding:10px 14px;cursor:pointer}
 #start{position:fixed;inset:0;background:rgba(8,10,14,.95);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9;text-align:center}
 #start h1{font-size:44px}#start button{font-size:20px;padding:14px 44px;border-radius:99px;border:none;background:var(--gold);font-weight:700;cursor:pointer}
+.rule.fix{opacity:.55;font-size:14px}
+.rule.fresh{animation:flash 4s ease-out;opacity:1}
+@keyframes flash{0%,40%{background:#5a4710;box-shadow:0 0 0 2px var(--gold)}100%{background:#11151b;box-shadow:none}}
 @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 </style>
 </head>
@@ -65,6 +68,11 @@ button.s{background:#252b35;color:var(--text);border:none;border-radius:10px;pad
 <script>
 const $ = (id) => document.getElementById(id);
 let player = new Audio(), recorder = null, chunks = [], busy = false, locked = [];
+const seenRows = new Set();
+function row(key, cls, html) {
+  const fresh = !seenRows.has(key); seenRows.add(key);
+  return `<div class="rule ${cls} ${fresh ? "fresh" : ""}">${html}</div>`;
+}
 
 function stopAudio() { player.pause(); }
 function play(url) { if (!url) return; stopAudio(); player = new Audio(url); player.play().catch(() => {}); }
@@ -78,10 +86,10 @@ function renderState(s) {
   if (s.center_items) $("inbox").textContent = s.center_items.length ? s.center_items.join("、") : "—";
   if (!s.rules) return;
   $("rules").innerHTML = s.rules.length ? s.rules.map((r) =>
-    `<div class="rule"><span>${esc(r.item)}<span class="en">${esc(r.item_en)}</span></span><span class="r">${esc(r.rule)}</span></div>`).join("")
+    row("r:" + r.item + r.rule, "", `<span>${esc(r.item)}<span class="en">${esc(r.item_en)}</span></span><span class="r">${esc(r.rule)}</span>`)).join("")
     : '<div class="empty">还没有规则。把东西放进选物框，说“这个可以借走”。</div>';
   if (s.aliases && s.aliases.length) $("rules").innerHTML += s.aliases.map((a) =>
-    `<div class="rule" style="opacity:.8"><span>被纠正 <span class="en">${esc(a.seen)} →</span></span><span class="r">${esc(a.called)}</span></div>`).join("");
+    row("a:" + a.seen + a.called, "fix", `<span>已纠正 <span class="en">${esc(a.seen)} →</span></span><span class="r">${esc(a.called)}</span>`)).join("");
 }
 async function poll() {
   try {
@@ -134,7 +142,7 @@ $("ask").addEventListener("submit", async (e) => {
   stopAudio(); await fetch("/api/mark", { method: "POST" });
   const fd = new FormData(); fd.append("text", q); send(fd);
 });
-$("reset").addEventListener("click", async () => { renderState(await (await fetch("/api/booth/reset", { method: "POST" })).json()); $("chat").innerHTML = ""; });
+$("reset").addEventListener("click", async () => { seenRows.clear(); renderState(await (await fetch("/api/booth/reset", { method: "POST" })).json()); $("chat").innerHTML = ""; });
 $("go").addEventListener("click", () => { new Audio().play().catch(() => {}); $("start").remove(); });
 </script>
 </body>

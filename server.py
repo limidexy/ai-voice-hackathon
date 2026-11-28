@@ -111,6 +111,7 @@ class Vision:
         self.on_detections = None  # callback(list[dict])
         self.highlight: tuple[str, float] | None = None  # (item name, until monotonic)
         self.smoother = LabelSmoother()
+        self.last_center: tuple[list[str], float] = ([], 0.0)
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
@@ -180,6 +181,12 @@ class Vision:
             tw = draw.textlength(label, font=font)
             draw.rectangle((x1, max(0, y1 - 28), x1 + tw + 10, max(28, y1)), fill=color)
             draw.text((x1 + 5, max(0, y1 - 27)), label, fill=(15, 15, 15), font=font)
+        if hl and not any(booth.display(d.name) == hl[0] for d in detections):
+            draw.rectangle((cx1, cy1, cx2, cy2), outline=(255, 196, 0), width=8)
+            label = f"{hl[0]} {EN_NAMES.get(hl[0], '')}".strip()
+            tw = draw.textlength(label, font=font)
+            draw.rectangle((cx1, cy2 - 34, cx1 + tw + 14, cy2), fill=(255, 196, 0))
+            draw.text((cx1 + 7, cy2 - 31), label, fill=(15, 15, 15), font=font)
         bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
         ok, buffer = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 75])
         if ok:
@@ -215,6 +222,11 @@ class Vision:
         for d in sorted(dets, key=lambda d: -d["area"]):
             if d["name"] not in names:
                 names.append(d["name"])
+        now = time.monotonic()
+        if names:
+            self.last_center = (names, now)
+        elif now - self.last_center[1] < 1.5:  # it flickered out a moment ago: still count it
+            names = list(self.last_center[0])
         return names
 
     def snapshot(self) -> tuple[str, list[dict], bytes | None]:

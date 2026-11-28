@@ -45,6 +45,7 @@ BOOTH_PROMPT = """你是展位上的现场口译员。展位主人说中文，�
    - 如果截图里的东西明显不是检测名（比如检测成手机，图里是易拉罐），照常判断动作，但在 new_name/new_name_en 填你看到的正确名字，reply 里用正确名字。
    - 如果检测结果为空，但截图里能清楚看到一件被拿着或放在中间的物品，就当它是"这个"，new_name/new_name_en 填它的名字。
    - 截图里看不清或有多件分不清 → clarify。
+   - "大家教过你的物品名"是之前被人纠正过的叫法。截图里的东西如果就是其中之一，直接用那个名字（检测不到也一样）。
 9. 回答最多两句，口语化，不要解释你是 AI。"""
 
 
@@ -56,6 +57,7 @@ class Booth:
         self.output_lang = "en"
         self.pending: dict | None = None  # last clarify context
         self.aliases: dict[str, str] = {}  # detector name -> name people taught us
+        self.taught: dict[str, str] = {}  # names people taught us (zh -> en), even if YOLO never saw it
 
     def display(self, name: str) -> str:
         return self.aliases.get(name, name)
@@ -63,7 +65,8 @@ class Booth:
     def state(self) -> dict:
         with self.lock:
             return {
-                "aliases": [{"seen": k, "called": v} for k, v in self.aliases.items()],
+                "aliases": [{"seen": k, "called": v} for k, v in self.aliases.items()]
+                + [{"seen": "现场教的", "called": zh} for zh in self.taught if zh not in self.aliases.values()],
                 "rules": [{"item": k, "item_en": EN_NAMES.get(k, ""), "rule": v} for k, v in self.rules.items()],
                 "output_lang": self.output_lang,
             }
@@ -74,6 +77,7 @@ class Booth:
             self.history.clear()
             self.output_lang = "en"
             self.aliases.clear()
+            self.taught.clear()
 
     def handle(self, text: str, center_items: list[str], image: bytes | None = None) -> dict:
         detected = list(center_items)
@@ -95,7 +99,7 @@ class Booth:
             center_items = [named[0]]
         if not wants_language and len(center_items) > 1:
             return self._clarify(heard, text, speaker_lang, center_items)
-        if not wants_language and not center_items and not (image and ai_services.openai_key()):
+        if not wants_language and not is_rename and not center_items and not (image and ai_services.openai_key()):
             return self._clarify(heard, text, speaker_lang, center_items)
         self.pending = None
         with self.lock:
@@ -104,6 +108,7 @@ class Booth:
                 "选物框里的物品": [f"{n}（{EN_NAMES.get(n, n)}）" for n in center_items],
                 "已记住的规则": self.rules, "最近对话": self.history[-8:],
                 "当前输出语言": self.output_lang,
+                "大家教过你的物品名": [f"{zh}（{en}）" for zh, en in self.taught.items()],
             }
         result = self._ask_model(payload, image) if ai_services.openai_key() else None
         if result is None:
@@ -121,10 +126,13 @@ class Booth:
                 item = new_name
                 result["item"] = new_name
                 result["corrected_by_vision"] = True
+            if new_name:
+                self.taught[new_name] = (result.get("new_name_en") or EN_NAMES.get(new_name, "")).strip()
             if result.get("action") == "rename" and new_name:
-                source = original.get(item) or (detected[0] if len(detected) == 1 else item)
-                old_display = self.display(source)
-                self.aliases[source] = new_name
+                source = original.get(item) or (detected[0] if len(detected) == 1 else "")
+                old_display = self.display(source) if source else item
+                if source:  # YOLO saw it under another name: relabel it from now on
+                    self.aliases[source] = new_name
                 if result.get("new_name_en"):
                     EN_NAMES[new_name] = result["new_name_en"].strip()
                 if old_display in self.rules and old_display != new_name:
